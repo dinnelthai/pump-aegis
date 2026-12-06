@@ -62,6 +62,9 @@ class TokenLiveState:
         self.live_vwap_sol_per_m: float = 0.0
         self.peak_curve_pct: float = 0.0
         self.peak_ts: int = 0
+        self.prior_peak_gap_sec: int = 0
+        self._last_consol_break_ts: int = 0
+        self._last_consol_dur_sec: int = 0
 
         # Outer-pool AMM tracking (for 40% moonbag exit after 94% bifurcation)
         self.outer_open_price_sol_per_m: float = 0.0
@@ -182,6 +185,14 @@ class TokenLiveState:
             return 0
         return max(0, block_time - self.genesis_ts)
 
+    def sec_since_peak(self, block_time: int) -> int:
+        if self.peak_ts <= 0:
+            return 0
+        cur_gap = max(0, block_time - self.peak_ts)
+        if self._last_consol_break_ts > 0 and 0 <= (block_time - self._last_consol_break_ts) <= 10:
+            return max(cur_gap, self._last_consol_dur_sec)
+        return max(cur_gap, self.prior_peak_gap_sec)
+
     def _check_syndicate_wallet(self, wallet: str) -> None:
         match = self._rep.lookup_syndicate(wallet)
         if match is None:
@@ -301,11 +312,22 @@ class TokenLiveState:
                 and rcv not in deny.ignored_burn_and_fee_receivers
                 and ev.token_amount_ui >= proto.spl_stealth_transfer_min_tokens_ui
             ):
+                if self.self_wallet and (sender == self.self_wallet or rcv == self.self_wallet):
+                    return res
                 self.spl_transfer_count += 1
-                if sender == self.dev_wallet and rcv and rcv != self.dev_wallet:
-                    if self._rep.get_wallet_96h_token_count(rcv) <= self._cfg.master5_graph.max_public_bot_tokens_96h:
-                        self._spl_bridge_candidates.add(rcv)
+                if sender and sender != "0x0":
+                    self._check_syndicate_wallet(sender)
+                if rcv and rcv != "0x0":
                     self._check_syndicate_wallet(rcv)
+                if (
+                    (sender == self.dev_wallet or sender in self.s01_holdings)
+                    and rcv
+                    and rcv != "0x0"
+                    and rcv != self.dev_wallet
+                    and not deny.is_mev_bot(rcv)
+                    and self._rep.get_wallet_96h_token_count(rcv) <= self._cfg.master5_graph.max_public_bot_tokens_96h
+                ):
+                    self._spl_bridge_candidates.add(rcv)
             return res
 
         # 4. Swap Events (BUY == 1, SELL == 2)
@@ -325,7 +347,10 @@ class TokenLiveState:
                     self.outer_last_price_sol_per_m = p_out
                     self.outer_peak_price_sol_per_m = p_out
                     res.is_outer_pool_swap = True
-                elif self.outer_open_price_sol_per_m * 0.02 <= p_out <= self.outer_open_price_sol_per_m * 50.0:
+                elif self.outer_open_price_sol_per_m * 0.01 <= p_out <= max(
+                    self.outer_open_price_sol_per_m * 50.0,
+                    self.outer_last_price_sol_per_m * 20.0,
+                ):
                     self.outer_last_price_sol_per_m = p_out
                     self.outer_peak_price_sol_per_m = max(self.outer_peak_price_sol_per_m, p_out)
                     res.is_outer_pool_swap = True
@@ -409,7 +434,10 @@ class TokenLiveState:
         # Self-trading wallet events update objective price/reserves above, but must NEVER pollute
         # organic buyer dispersion, insider/zero-buy dump alarms, or syndicate bridge attribution.
         if self.self_wallet and wallet == self.self_wallet:
+            self.prior_peak_gap_sec = 0
             if self.curve_pct >= self.peak_curve_pct:
+                if self.peak_ts > 0:
+                    self.prior_peak_gap_sec = max(0, ev.block_time - self.peak_ts)
                 self.peak_curve_pct = self.curve_pct
                 self.peak_ts = ev.block_time
             return res
@@ -540,8 +568,15 @@ class TokenLiveState:
                 self.s01_first_sell_fired = True
                 res.insider_sell_just_fired = True
 
-        # Peak curve progress
+        # Peak curve progress (record >=15s consolidation breakout window across the 10s pulse)
+        self.prior_peak_gap_sec = 0
         if self.curve_pct >= self.peak_curve_pct:
+            if self.peak_ts > 0:
+                gap = max(0, ev.block_time - self.peak_ts)
+                self.prior_peak_gap_sec = gap
+                if gap >= self._cfg.s2.branch_b_min_sec_since_peak:
+                    self._last_consol_break_ts = ev.block_time
+                    self._last_consol_dur_sec = gap
             self.peak_curve_pct = self.curve_pct
             self.peak_ts = ev.block_time
 

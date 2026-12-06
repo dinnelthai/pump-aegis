@@ -1,14 +1,14 @@
-# Pump-Aegis (`v2.1` Live Engine & Signal Terminal)
+# Pump-Aegis (`v2.2` Live Engine & Signal Terminal)
 
 面向 Solana **Pure Pump.fun 内盘（Bonding Curve 联合曲线阶段）** 的毫秒级实盘自营风控机器人（`Auto-Bot`）与实时看盘共振信号终端（`Signal Terminal`）。
 
-完整落地《Solana Pure Pump.fun 内盘量化实战系统工程设计文档（`v2.1`）》全部六层架构与四条上线验收红线：
-- **纯内盘四重准入守卫（`PurePumpScopeGuard`）**：合约 `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` + `...pump` 后缀 + 10 亿标准铸币量校验 + `[0.020, 0.550] SOL/M` 内盘开盘价校验 + 粉尘插针过滤（`<0.001 SOL` 或 `<100` 枚不更新最新价与 VWAP）。
-- **Day-0 冷启动情报索引（`ReputationStore`）**：开箱预加载 `burner_syndicate_watchlist.json`（`968` 个换壳集团与私有桥接号 `O(1)` 字典）、`master_1_wallet_cabal_tags.parquet`（`1,672` 个同块非标 Gas 团伙钱包）与历史流水线 Dev 计数表。
-- **六道前置致死过滤门（`L1 / L1b / L2 / L3 / L4 / L5`）**：拦截连发工厂 Dev、一次性换壳烧录帝国桥接号、SPL 暗仓分仓与零买白号砸盘、同块非标 Gas 惯犯团伙、`5%–70%` 半途慢出捆绑盘与低分散度 BumpBot 假量盘；对 `SYN_0001 / SYN_0005` 等高毕业率做市白名单打标 `🌟 强庄做市桥接组在场` 且严禁 Slot 0 盲狙。
-- **三大特殊进场结构（`S1 / S2 / S3`）与双模路由**：`Auto-Bot` 默认挂载 `S1 + S2`（终身每币限开仓 1 次），`Signal Terminal` 面向真人主推 `S2 + S3` 共振卡片与毒盘拦截红标。
-- **四级自适应退出引擎（`ExitStateMachine`）**：优先级 1 内部人首卖/白号零买砸盘 `0ms` 抢跑清仓 → 优先级 2 `94%` 曲线毕业分流（危险池 `100%` 抢跑 / 高纯度健康池内盘卖 `60%` 留 `40%` 外盘底仓） → 优先级 3 固定止盈与移动保盈锁 → 优先级 4 `-15%/-14%` 硬止损与 `65s/75s/120s` 不涨时间止损 + `2 Slots` 未上链阶梯提费放宽滑点重试。
-- **盘后图谱自进化（`SyndicateGraphUpdater`）**：完结或静默满 `15 分钟` 自动归档释放内存，每 `10 分钟` 增量更新 `Master 5` 专职桥接图谱，每 `30 分钟` 增量更新 `Master 1` 同区块非标 Gas 聚类。
+完整落地《Solana Pure Pump.fun 内盘量化实战系统工程设计文档（`v2.2` 跨 60 天三批次累计 `47,107` 币实证校准版）》全部六层架构与四条上线验收红线：
+- **纯内盘四重准入守卫（`PurePumpScopeGuard`）**：合约 `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` + `...pump` 后缀 + 10 亿标准铸币量校验 + `[0.020, 0.550] SOL/M` 内盘开盘价校验 + 粉尘插针过滤（`<0.001 SOL` 或 `<100` 枚不更新最新价与 VWAP） + 默认拦截非标 `cashback` 与 `mayhem` 曲线。
+- **Day-0 冷启动联合情报库 + SQLite 跨重启持久化（`ReputationStore`）**：开箱预加载双批次合并版 `burner_syndicate_watchlist.json`（`1,505` 个换壳集团与私有桥接号 `O(1)` 字典，含 `1,248` 个黑名单地址与 `583` 个核心桥接号）、`master_1_wallet_cabal_tags.parquet`（`1,672` 个同块非标 Gas 团伙钱包）与历史流水线 Dev 计数表；运行期新增 `dev_launch_counts`、`LIVE_SYN_*` 换壳集团与 `SERIAL_RUGGER` 每次刷新及停机自动落盘 SQLite `reputation_snapshots`，重启自动合并恢复。
+- **六道前置致死过滤门（`L1 / L1b / L2 / L3 / L4 / L5`）**：拦截连发工厂 Dev、一次性换壳烧录帝国桥接号（含盘中 `Dev -> Slot0 捆绑号 -> SPL 白号` 二跳暗转反查）、SPL 暗仓分仓与零买白号砸盘、同块非标 Gas 惯犯团伙、`5%–70%` 半途慢出捆绑盘与低分散度 BumpBot 假量盘；对 `SYN_0001 / SYN_0005` 等高毕业率做市白名单打标 `🌟 强庄做市桥接组在场` 且严禁 Slot 0 盲狙。
+- **三大特殊进场结构（`S1 / S2 + S2-B / 收紧版 S3`）与双模路由**：`Auto-Bot` 默认挂载 `S1 + S2`（补入 60 天 OOS 第 1 名 `S2_B_VWAP_CONSOLIDATION` 均价上方 `15–60s` 强势横盘二次点火，并按跨周期夏普倾斜仓位 `S1=0.8, S2=1.2`），`Signal Terminal` 面向真人下线原版 `76%–90%` 裸追高，主推 `S2 + S1_B（全栈换血）` 共振卡片与 `92%–96%` 毕业分流观察预警卡（`GRAD_WATCH`）。
+- **四级自适应退出引擎（`ExitStateMachine`）**：优先级 1 内部人首卖/白号零买砸盘 `0ms` 抢跑清仓 → 优先级 2 `94%` 曲线毕业分流（危险池 `100%` 抢跑 / 高纯度健康池内盘卖 `60%` 留 `40%` 外盘底仓，外盘取消 `1.5x` 硬封顶，改为 `>=1.50x` 激活无上限移动止盈、峰值回撤 `22%` 平仓以完整捕获 `20x+` 右尾主升浪） → 优先级 3 固定止盈与移动保盈锁 → 优先级 4 `-15%/-14%` 硬止损与 `65s/75s/120s` 不涨时间止损 + `2 Slots` 未上链阶梯提费放宽滑点重试。
+- **盘后图谱自进化（`SyndicateGraphUpdater`）**：完结或静默满 `15 分钟` 自动归档释放内存，每 `10 分钟` 增量更新 `Master 5` 专职桥接图谱，每 `30 分钟` 增量更新 `Master 1` 同区块非标 Gas 聚类，并实时同步 SQLite。
 
 ---
 

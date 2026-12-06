@@ -45,7 +45,7 @@ class MoonbagExecutor(FakeExecutor):
 
 def test_bifurcation_moonbag_amm_exit_with_exact_blended_pnl(tmp_path: Path) -> None:
     _cfg, store, risk, _ex, trader, st = _setup(tmp_path)
-    ex = MoonbagExecutor([0.06, 0.06 * 1.6])
+    ex = MoonbagExecutor([0.06, 0.06 * 1.6, 0.06 * 20.0, 0.06 * 20.0 * 0.75])
     trader.executor = ex  # type: ignore[assignment]
 
     async def scenario() -> None:
@@ -68,9 +68,13 @@ def test_bifurcation_moonbag_amm_exit_with_exact_blended_pnl(tmp_path: Path) -> 
 
         # Pool graduates; inner ticks stop. Moonbag managed via PumpSwap price polling.
         trader.update_graduation_flag(MINT, True)
-        await trader.maintenance_once({})  # poll 1: records outer open price, no exit
+        await trader.maintenance_once({})  # poll 1: records outer open price 0.06, no exit
         assert pos.pending_exit is None and pos.outer_open_price == 0.06
-        await trader.maintenance_once({})  # poll 2: +60% >= 1.5x outer TP -> AMM sell
+        await trader.maintenance_once({})  # poll 2: 1.6x >= 1.5x activates uncapped trail without prematurely selling!
+        assert pos.pending_exit is None and abs(pos.outer_peak_price - 0.096) < 1e-9
+        await trader.maintenance_once({})  # poll 3: rides 20x super-runner (1.20 SOL/M) uncapped!
+        assert pos.pending_exit is None and abs(pos.outer_peak_price - 1.20) < 1e-9
+        await trader.maintenance_once({})  # poll 4: -25% pullback from 20x peak (>= 22% trail) -> AMM sell
         await trader.drain()
 
     asyncio.run(scenario())
@@ -80,7 +84,7 @@ def test_bifurcation_moonbag_amm_exit_with_exact_blended_pnl(tmp_path: Path) -> 
     closed = trader.closed_positions[0]
     assert closed.state == PositionLifecycleState.CLOSED
     assert closed.proceeds_lamports == 170_000_000 + 120_000_000
-    assert closed.realized_net_sol == round((290_000_000 - 102_500_000) / 1e9, 9)
+    assert closed.realized_net_sol == round((290_000_000 - 82_500_000) / 1e9, 9)
     assert trader.summary()["grad_rate_pct"] == 100.0
 
 

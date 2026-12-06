@@ -40,9 +40,11 @@ class PumpAegisEngine:
         require_observed_create: bool = False,
         block_entries_after_gap: bool = False,
         self_wallet: str = "",
+        store: Optional[Any] = None,
     ) -> None:
         self.config_manager = config_manager or HotReloadConfigManager()
         self.cfg: StrategyConfig = self.config_manager.current
+        self.store = store
 
         self.circuit_breaker = StreamCircuitBreaker(
             max_lag_ms=self.cfg.runtime.heartbeat_circuit_breaker_ms
@@ -51,6 +53,8 @@ class PumpAegisEngine:
         self.reputation = ReputationStore.from_seed_dir(
             self.cfg, seed_dir=seed_dir, load_dev_history=load_dev_history
         )
+        if self.store is not None and hasattr(self.store, "load_reputation_snapshot"):
+            self.reputation.restore_runtime_snapshot(self.store.load_reputation_snapshot())
         self.gate_telemetry = GateTelemetry()
         self.evaluator = SpecialStructureEvaluator(
             self.cfg, circuit_breaker=self.circuit_breaker, telemetry=self.gate_telemetry
@@ -74,7 +78,7 @@ class PumpAegisEngine:
         self.self_wallet: str = self_wallet
         self.live_guard_blocks: Dict[str, int] = {"NO_OBSERVED_CREATE": 0, "DATA_GAP": 0}
         self.signal_hub = SignalPushHub()
-        self.graph_updater = SyndicateGraphUpdater(self.cfg, self.reputation)
+        self.graph_updater = SyndicateGraphUpdater(self.cfg, self.reputation, store=self.store)
 
         # Active in-memory token states (~4-8 KB per mint)
         self.active_pools: Dict[str, TokenLiveState] = {}
@@ -229,6 +233,10 @@ class PumpAegisEngine:
             summaries.append(st.to_completed_summary())
         return summaries
 
+    def persist_reputation_snapshot(self, force: bool = False) -> bool:
+        """Persist incremental ReputationStore state (L1 devs, LIVE_SYN_* bridges, SERIAL_RUGGERs) to SQLite."""
+        return self.graph_updater.persist_reputation_if_configured(force=force)
+
     def sweep_dormant_pools(self, now_ts: int, run_graph_updates: bool = True) -> int:
         """Archive pools silent >= 15 minutes (`900s`), settle residual positions, and free RAM."""
         summaries = self._evict_dormant_summaries(now_ts)
@@ -238,12 +246,14 @@ class PumpAegisEngine:
             else:
                 for w in summary.all_traders:
                     self.reputation.record_wallet_token_participation(w, summary.mint, summary.end_ts)
+        self.graph_updater.persist_reputation_if_configured()
         return len(summaries)
 
     async def sweep_dormant_pools_async(self, now_ts: int, run_graph_updates: bool = True) -> int:
         """Non-blocking sweep for live daemons: offloads Louvain graph evolution to a worker thread."""
         summaries = self._evict_dormant_summaries(now_ts)
         if not summaries:
+            self.graph_updater.persist_reputation_if_configured()
             return 0
         if run_graph_updates:
             await self.graph_updater.ingest_completed_pools_async(summaries)
@@ -251,6 +261,7 @@ class PumpAegisEngine:
             for summary in summaries:
                 for w in summary.all_traders:
                     self.reputation.record_wallet_token_participation(w, summary.mint, summary.end_ts)
+        self.graph_updater.persist_reputation_if_configured()
         return len(summaries)
 
     def finalize_all_pools(self, run_graph_updates: bool = False) -> None:
@@ -336,7 +347,7 @@ class PumpAegisEngine:
         return self.telemetry_snapshot()
 
     def signals_by_structure(self) -> Dict[str, List[str]]:
-        out: Dict[str, List[str]] = {"S1": [], "S2": [], "S3": []}
+        out: Dict[str, List[str]] = {"S1": [], "S2": [], "S3": [], "GRAD_WATCH": []}
         for c in self.emitted_signals:
             out.setdefault(c.structure, []).append(c.mint)
         return out

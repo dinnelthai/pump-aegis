@@ -30,9 +30,13 @@ def _cmd_replay(args: argparse.Namespace) -> int:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
+    from pump_aegis.state.persistence import TradeStore
+
+    store = TradeStore(Path("runtime_data/pump_aegis.db")) if args.ws_url else None
     engine = PumpAegisEngine(
         order_sol=args.order_sol,
         shadow_ledger_path=Path("runtime_data/shadow_trades.jsonl"),
+        store=store,
     )
     if args.preload_fixture:
         repo_root = Path(__file__).resolve().parents[2]
@@ -59,6 +63,13 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
             asyncio.create_task(_consume())
             asyncio.create_task(_sweeper())
+
+        @app.on_event("shutdown")
+        async def _stop_ws() -> None:
+            engine.persist_reputation_snapshot(force=True)
+            await engine.signal_hub.close()
+            if store is not None:
+                store.close()
 
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

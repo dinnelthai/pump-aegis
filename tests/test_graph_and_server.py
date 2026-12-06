@@ -64,8 +64,9 @@ def test_signal_terminal_server_rest_and_websocket() -> None:
     r_status = client.get("/api/status")
     assert r_status.status_code == 200
     data = r_status.json()
-    assert data["schema_version"] == "2.1.0"
-    assert data["reputation"]["blacklist_burner_wallets"] > 700
+    assert data["schema_version"] == "2.2.0"
+    assert data["reputation"]["syndicate_wallets_total"] >= 1505
+    assert data["reputation"]["blacklist_burner_wallets"] >= 1248
 
     with client.websocket_connect("/ws/signals") as ws:
         init_msg = ws.receive_json()

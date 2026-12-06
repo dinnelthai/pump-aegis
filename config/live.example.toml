@@ -127,10 +127,11 @@ url = "${HELIUS_SENDER_URL}"
 [sender]
 # tip_accounts = [...]          # defaults to the 8 public Jito tip accounts
 # helius_tip_accounts = [...]   # defaults to the 10 official Helius Sender tip accounts
-# Calibrated for 0.10-0.15 SOL canary sizing (250k lamports = 0.00025 SOL/leg; raise to 500_000 in 0.25-0.50 SOL live)
-buy_tip_lamports = 250_000
-sell_tip_lamports = 250_000
-urgent_tip_multiplier = 2.0
+# Calibrated for 0.10 SOL canary sizing (100k lamports = 0.0001 SOL/leg; raise to 250_000-500_000 in 0.25-0.35 SOL live)
+buy_tip_lamports = 100_000
+sell_tip_lamports = 100_000
+# Urgent SL / 0ms insider front-run keeps high 5x tip (500k lamports) uncapped by max_tip_bps_of_order
+urgent_tip_multiplier = 5.0
 # Non-urgent tip cap in bps of order notional (150 bps = 1.5% max per leg; urgent SL/emergency uncapped)
 max_tip_bps_of_order = 150
 rebroadcast_interval_ms = 400
@@ -151,7 +152,7 @@ default_total_fee_bps = 125
 # Reject coins whose observed on-chain fee (protocol + creator) exceeds this cap (250 bps = 2.5%)
 max_allowed_fee_bps = 250
 reject_cashback_coins = true
-reject_mayhem_coins = false
+reject_mayhem_coins = true
 unwrap_wsol_after_amm_sell = true
 allow_gpa_pool_fallback = false
 moonbag_poll_sec = 2.0
@@ -159,14 +160,14 @@ max_sell_attempts = 6
 wallet_balance_refresh_sec = 10.0
 
 # ------------------------------------------------------------------------------
-# Risk & Calibrated Position Sizing:
-#   - Break-even floor (250k tip): >= 0.02 SOL; Canary sweet spot: 0.08 - 0.15 SOL
-#   - Live sweet spot (500k tip):  0.25 - 0.45 SOL (above 0.80 SOL, curve self-impact erodes EV)
+# Risk & Calibrated Position Sizing (60-Day Empirical Calibration):
+#   - Canary (100k tip): 0.10 SOL/base; Live sweet spot: 0.25 - 0.35 SOL (above 0.80 SOL, curve self-impact erodes EV)
+#   - Cross-cycle Sharpe tilt: S2 (+3.84% EV) = 1.2x, S1 (+2.69% EV) = 0.8x
 # ------------------------------------------------------------------------------
 [risk]
 order_sol = 0.1
 allowed_structures = ["S1", "S2"]
-structure_size_multipliers = { S1 = 1.0, S2 = 1.0, S3 = 0.6 }
+structure_size_multipliers = { S1 = 0.8, S2 = 1.2, S3 = 0.6 }
 canary_max_order_sol = 0.2
 max_order_sol = 1.0
 max_concurrent_positions = 3

@@ -108,7 +108,7 @@ class SpecialStructureEvaluator:
                     )
 
         # ------------------------------------------------------------------
-        # Structure S2: All-Curve (20%-88%) Organic Multi-Buyer Velocity Surge
+        # Structure S2: All-Curve (20%-88%) Velocity Surge (S2-A) & Above-VWAP Consolidation (S2-B)
         # ------------------------------------------------------------------
         s2 = self.cfg.s2
         if (
@@ -121,28 +121,42 @@ class SpecialStructureEvaluator:
         ):
             telem_s2 = None if state.triggered_structures else self.telemetry
             verdict_s2 = evaluate_lethal_gates(state, self.cfg, s2.min_buyer_dispersion, telem_s2)
-            if verdict_s2.passed:
-                if (
-                    state.s01_unexited_pct <= s2.max_s01_unexited_pct
-                    and len(state.organic_buyers_seen) >= s2.min_organic_buyers
-                    and state.u10s_buyers >= s2.min_u10s_buyers
+            if (
+                verdict_s2.passed
+                and state.s01_unexited_pct <= s2.max_s01_unexited_pct
+                and len(state.organic_buyers_seen) >= s2.min_organic_buyers
+            ):
+                branch_s2a = (
+                    state.u10s_buyers >= s2.min_u10s_buyers
                     and state.net10s_sol >= s2.min_net10s_sol
                     and cp >= state.peak_curve_pct * s2.near_peak_curve_ratio
-                ):
+                )
+                sec_since_peak = state.sec_since_peak(ev.block_time)
+                branch_s2b = (
+                    s2.branch_b_enabled
+                    and vwap > 0.0
+                    and price >= vwap * s2.branch_b_min_vwap_ratio
+                    and state.peak_ts > 0
+                    and (s2.branch_b_min_sec_since_peak <= sec_since_peak <= s2.branch_b_max_sec_since_peak)
+                    and (not s2.branch_b_require_zero_insider_sell or not state.s01_first_sell_fired)
+                    and state.u10s_buyers >= s2.branch_b_min_u10s_buyers
+                    and state.net10s_sol >= s2.branch_b_min_net10s_sol
+                )
+                if branch_s2a or branch_s2b:
                     state.triggered_structures.add("S2")
                     emitted.append(
                         self._build_card(
                             state=state,
                             ev=ev,
                             structure="S2",
-                            branch="S2_VELOCITY_SURGE",
+                            branch="S2_VELOCITY_SURGE" if branch_s2a else "S2_B_VWAP_CONSOLIDATION",
                             mm_badge=verdict_s2.mm_syndicate_badge,
                             swap_idx=swap_idx,
                         )
                     )
 
         # ------------------------------------------------------------------
-        # Structure S3: <=180s Fast Graduation Sprint (76%-90%)
+        # Structure S3: <=120s Pure Fast Graduation Sprint (76%-90%, low insider bag & high purity)
         # ------------------------------------------------------------------
         s3 = self.cfg.s3
         if (
@@ -157,7 +171,9 @@ class SpecialStructureEvaluator:
             verdict_s3 = evaluate_lethal_gates(state, self.cfg, s3.min_buyer_dispersion, telem_s3)
             if verdict_s3.passed:
                 if (
-                    state.u10s_buyers >= s3.min_u10s_buyers
+                    state.s01_unexited_pct <= s3.max_s01_unexited_pct
+                    and state.live_purity_score >= s3.min_live_purity_score
+                    and state.u10s_buyers >= s3.min_u10s_buyers
                     and state.net10s_sol >= s3.min_net10s_sol
                     and cp >= state.peak_curve_pct * s3.near_peak_curve_ratio
                 ):
@@ -173,14 +189,70 @@ class SpecialStructureEvaluator:
                         )
                     )
 
+        # ------------------------------------------------------------------
+        # Human-Only 92%-96% Graduation Bifurcation Watch Card (Non-Buy Advisory)
+        # ------------------------------------------------------------------
+        rt = self.cfg.runtime
+        if (
+            rt.grad_watch_enabled
+            and "GRAD_WATCH" not in state.triggered_structures
+            and state.valid_swap_count >= s3.min_valid_swaps
+            and rt.grad_watch_curve_min <= cp <= rt.grad_watch_curve_max
+        ):
+            ex_cfg = self.cfg.exit
+            has_spl_risk = (state.spl_transfer_count > 0) or state.zero_buy_dump_seen
+            is_danger = (
+                state.cabal_hold_pct > ex_cfg.danger_max_cabal_hold_pct
+                or state.live_purity_score < ex_cfg.danger_min_purity_score
+                or has_spl_risk
+                or state.seen_burner_empire_bridge
+                or state.seen_serial_rugger
+            )
+            turnover = state.early_float_turnover
+            purity = state.live_purity_score
+            is_healthy = (
+                not is_danger
+                and state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches
+                and (
+                    (turnover >= ex_cfg.healthy_RuleA_min_turnover and purity >= ex_cfg.healthy_RuleA_min_purity)
+                    or (turnover >= ex_cfg.healthy_RuleB_min_turnover and purity >= ex_cfg.healthy_RuleB_min_purity)
+                )
+            )
+            grad_branch = (
+                "GRAD_94_DANGER_EXIT_100"
+                if is_danger
+                else ("GRAD_94_HEALTHY_60_40" if is_healthy else "GRAD_94_NEUTRAL_LOCK_100")
+            )
+            mm_watch_badge = (
+                f"🌟 强庄做市桥接组在场 ({state.seen_mm_whitelist_syndicate.syndicate_id})"
+                if state.seen_mm_whitelist_syndicate is not None
+                else None
+            )
+            state.triggered_structures.add("GRAD_WATCH")
+            emitted.append(
+                self._build_card(
+                    state=state,
+                    ev=ev,
+                    structure="GRAD_WATCH",
+                    branch=grad_branch,
+                    mm_badge=mm_watch_badge,
+                    swap_idx=swap_idx,
+                )
+            )
+
         return emitted
 
-    def _resolve_channels(self, structure: str, mint: str) -> Tuple[str, ...]:
+    def _resolve_channels(self, structure: str, branch: str, mint: str) -> Tuple[str, ...]:
+        if structure == "GRAD_WATCH":
+            return ("HUMAN",) if self.cfg.runtime.grad_watch_enabled else ()
         channels: List[str] = []
         if structure in self.cfg.runtime.bot_enabled_structures and not self.has_bot_entered(mint):
             channels.append("BOT")
         if structure in self.cfg.runtime.human_enabled_structures:
-            channels.append("HUMAN")
+            if structure == "S1" and self.cfg.runtime.human_s1_branches and branch not in self.cfg.runtime.human_s1_branches:
+                pass
+            else:
+                channels.append("HUMAN")
         return tuple(channels)
 
     def _build_card(
@@ -193,8 +265,9 @@ class SpecialStructureEvaluator:
         swap_idx: int,
     ) -> SignalCard:
         self._signal_seq += 1
-        prof = self.cfg.exit.profiles[structure]
-        channels = self._resolve_channels(structure, state.mint)
+        prof = self.cfg.exit.profiles.get(structure)
+        max_slip = prof.max_buy_slippage_pct if prof is not None else 0.0
+        channels = self._resolve_channels(structure, branch, state.mint)
         return SignalCard(
             signal_id=f"SIG_{self._signal_seq:06d}_{structure}",
             mint=state.mint,
@@ -219,7 +292,7 @@ class SpecialStructureEvaluator:
             live_purity_score=round(state.live_purity_score, 2),
             cabal_hold_pct=round(state.cabal_hold_pct, 2),
             early_float_turnover=round(state.early_float_turnover, 4),
-            max_buy_slippage_pct=prof.max_buy_slippage_pct,
+            max_buy_slippage_pct=max_slip,
             mm_syndicate_badge=mm_badge,
             target_channels=channels,
             swap_idx=swap_idx,

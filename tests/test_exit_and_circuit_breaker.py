@@ -32,12 +32,12 @@ def test_circuit_breaker_halts_entries_and_switches_exits_to_fallback_rpc() -> N
     assert cb.can_open_new_positions() is False
     assert cb.should_use_fallback_rpc_for_exits() is True
 
-    # Build strong S3-worthy organic inflow while stream is lagged -> MUST emit 0 entry signals!
+    # Build strong S3-worthy organic inflow (slot_offset >= 3 -> clean organic buyers) while stream is lagged -> MUST emit 0 entry signals!
     for i in range(12):
         ev = ChainEvent(
             mint=mint,
             kind=EventKind.BUY,
-            slot=2 + (i // 4),
+            slot=4 + (i // 4),
             block_time=1005 + i,
             sol_amount=6.0,
             token_amount_ui=60_000_000.0,

@@ -96,7 +96,7 @@ def test_buy_quotes_against_post_trade_reserves_and_rejects_high_fee_coins(tmp_p
         await trader.drain()
 
     asyncio.run(go())
-    expected_tok = quote_tokens_out_for_sol_in(100_000_000, st.last_v_sol_lamports, st.last_v_tok_raw, 125)
+    expected_tok = quote_tokens_out_for_sol_in(80_000_000, st.last_v_sol_lamports, st.last_v_tok_raw, 125)
     assert ex.calls[0]["min_tokens"] == int(expected_tok * 0.90)
 
     # High-fee coin (> 250 bps) must be rejected before placing an order

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pump-Aegis v2.1 · 纯内盘信号与风控工作台</title>
+  <title>Pump-Aegis v2.2 · 纯内盘信号与风控工作台</title>
   <style>
     :root {
       --bg-canvas: #f6f8f7;
@@ -303,6 +303,37 @@
       color: var(--sprint-cobalt);
     }
 
+    .struct-GRAD_WATCH {
+      background: #f3e8ff;
+      color: #6b21a8;
+    }
+
+    .grad-banner {
+      margin: 0 0 10px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .grad-danger {
+      background: var(--hazard-crimson-soft);
+      color: var(--hazard-crimson);
+      border: 1px solid #f5b8c3;
+    }
+
+    .grad-healthy {
+      background: var(--aegis-emerald-soft);
+      color: var(--aegis-emerald);
+      border: 1px solid #a7dfd0;
+    }
+
+    .grad-neutral {
+      background: var(--amber-warn-soft);
+      color: var(--amber-warn);
+      border: 1px solid #fcd34d;
+    }
+
     .mm-badge {
       font-size: 12px;
       font-weight: 600;
@@ -473,7 +504,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>Pump-Aegis 内盘量化风控与共振工作台</h1>
-      <span class="brand-version">v2.1 实盘标准</span>
+      <span class="brand-version">v2.2 实盘标准</span>
     </div>
     <div class="topbar-controls">
       <div id="healthPill" class="health-pill">
@@ -492,9 +523,9 @@
       <div class="metric-sub" id="mPools">内存活跃池: 0</div>
     </div>
     <div class="metric-cell">
-      <div class="metric-title">共振信号计数 (S1 / S2 / S3)</div>
-      <div class="metric-val num" id="mSignals">0 / 0 / 0</div>
-      <div class="metric-sub">真人端主推 S2 + S3</div>
+      <div class="metric-title">共振信号计数 (S1 / S2 / S3 / 分流)</div>
+      <div class="metric-val num" id="mSignals">0 / 0 / 0 / 0</div>
+      <div class="metric-sub">真人端推 S2 + S1换血 + 94%分流</div>
     </div>
     <div class="metric-cell">
       <div class="metric-title">影子自营胜率与盈亏比</div>
@@ -519,8 +550,8 @@
       <div class="panel-header">
         <h2>实时过检共振信号流（已通过六道致死安检门）</h2>
         <div class="seg-tabs" role="tablist">
-          <button class="seg-tab active" data-filter="HUMAN" type="button">真人推荐 (S2 + S3)</button>
-          <button class="seg-tab" data-filter="ALL" type="button">全部结构 (S1 + S2 + S3)</button>
+          <button class="seg-tab active" data-filter="HUMAN" type="button">真人推荐 (S2 + S1换血 + 94%分流)</button>
+          <button class="seg-tab" data-filter="ALL" type="button">全部结构 (S1 + S2 + S3 + 分流)</button>
           <button class="seg-tab" data-filter="BOT" type="button">机器自营 (S1 + S2)</button>
         </div>
       </div>
@@ -646,7 +677,7 @@
       document.getElementById("mPools").textContent = `内存活跃池: ${st.active_pools_in_ram || 0}`;
 
       const sc = st.signal_counts || {};
-      document.getElementById("mSignals").textContent = `${sc.S1 || 0} / ${sc.S2 || 0} / ${sc.S3 || 0}`;
+      document.getElementById("mSignals").textContent = `${sc.S1 || 0} / ${sc.S2 || 0} / ${sc.S3 || 0} / ${sc.GRAD_WATCH || 0}`;
 
       const sh = st.shadow_trading || {};
       document.getElementById("mShadowPf").textContent = `PF ${(sh.profit_factor || 0).toFixed(2)}`;
@@ -706,10 +737,23 @@
 
       box.innerHTML = filtered.slice(0, 40).map((s) => {
         const isSprint = s.structure === "S3";
+        const isGradWatch = s.structure === "GRAD_WATCH";
         const stSafe = esc(s.structure);
         const mintSafe = esc(s.mint);
         const mintUrl = encodeURIComponent(String(s.mint || ""));
         const mm = s.mm_syndicate_badge ? `<span class="mm-badge">${esc(s.mm_syndicate_badge)}</span>` : "";
+        const net10 = Number(s.net10s_sol) || 0;
+        const net10Fmt = `${net10 >= 0 ? "+" : ""}${net10.toFixed(2)} SOL`;
+        let gradBanner = "";
+        if (isGradWatch) {
+          if (s.branch === "GRAD_94_DANGER_EXIT_100") {
+            gradBanner = `<div class="grad-banner grad-danger">92%-96% 毕业危险抢跑预警：已持仓建议 100% 抢跑清仓，严禁高位裸追或格局外盘（团伙持仓 ${(Number(s.cabal_hold_pct) || 0).toFixed(1)}%）</div>`;
+          } else if (s.branch === "GRAD_94_HEALTHY_60_40") {
+            gradBanner = `<div class="grad-banner grad-healthy">92%-96% 毕业白名单观察卡（抽六留四）：禁止内盘盲追；已持仓先卖 60% 锁利，留 40% 博外盘 &gt;=1.5x 无上限移动止盈（底部换手 ${((Number(s.early_float_turnover) || 0) * 100).toFixed(0)}%）</div>`;
+          } else {
+            gradBanner = `<div class="grad-banner grad-neutral">92%-96% 临近毕业分流观察：中性筹码池，已持仓建议内盘稳健止盈落袋，禁止高位裸追</div>`;
+          }
+        }
         return `
           <article class="signal-row">
             <div class="sig-top">
@@ -724,6 +768,7 @@
                 <a href="https://gmgn.ai/sol/token/${mintUrl}" target="_blank" rel="noreferrer">GMGN</a>
               </div>
             </div>
+            ${gradBanner}
 
             <div class="curve-ruler-wrap">
               <div class="curve-ruler-labels">
@@ -739,7 +784,7 @@
             <div class="sig-grid">
               <div>
                 <div class="kv-label">10s 共振脉冲</div>
-                <div class="kv-val num">${s.u10s_buyers} 人 / +${s.net10s_sol.toFixed(2)} SOL</div>
+                <div class="kv-val num">${s.u10s_buyers} 人 / ${net10Fmt}</div>
               </div>
               <div>
                 <div class="kv-label">散户分散度</div>

@@ -64,6 +64,11 @@ CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reputation_snapshots (
+    key TEXT PRIMARY KEY,
+    updated_ts INTEGER NOT NULL,
+    payload TEXT NOT NULL
+);
 """
 
 _OPEN_STATES = tuple(
@@ -186,3 +191,14 @@ class TradeStore:
     def get_kv(self, key: str, default: Any = None) -> Any:
         row = self._exec("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
         return json.loads(row[0]) if row else default
+
+    # ------------------------------------------------------------------ reputation snapshots
+    def save_reputation_snapshot(self, snapshot: Dict[str, Any], key: str = "runtime_delta") -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO reputation_snapshots(key, updated_ts, payload) VALUES(?,?,?)",
+            (key, int(time.time()), json.dumps(snapshot)),
+        )
+
+    def load_reputation_snapshot(self, key: str = "runtime_delta") -> Optional[Dict[str, Any]]:
+        row = self._exec("SELECT payload FROM reputation_snapshots WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None

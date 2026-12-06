@@ -31,6 +31,12 @@ class ReputationStore:
         self._rolling_wallet_tokens: Dict[str, Dict[str, int]] = {}
         self._rolling_events: Deque[Tuple[int, str, str]] = deque()
         self.rolling_window_sec: int = 96 * 3600
+        # Incremental runtime intelligence delta (persisted across restarts in SQLite)
+        self._dirty_dev_counts: Dict[str, int] = {}
+        self._dirty_syndicates: Dict[str, SyndicateMatch] = {}
+        self._dirty_serial_ruggers: Set[str] = set()
+        self._dirty_cabal_wallets: Set[str] = set()
+        self._has_unsaved_changes: bool = False
 
     @classmethod
     def from_seed_dir(
@@ -97,7 +103,10 @@ class ReputationStore:
         if not dev_wallet or dev_wallet == "UNKNOWN_DEV":
             return 0
         prior = self.dev_launch_counts.get(dev_wallet, 0)
-        self.dev_launch_counts[dev_wallet] = prior + 1
+        new_cnt = prior + 1
+        self.dev_launch_counts[dev_wallet] = new_cnt
+        self._dirty_dev_counts[dev_wallet] = new_cnt
+        self._has_unsaved_changes = True
         return prior
 
     def lookup_syndicate(self, wallet: str) -> Optional[SyndicateMatch]:
@@ -160,16 +169,95 @@ class ReputationStore:
                 continue
             if w not in self.syndicate_lookup:
                 added += 1
+            if self.syndicate_lookup.get(w) != match:
+                self._has_unsaved_changes = True
             self.syndicate_lookup[w] = match
+            self._dirty_syndicates[w] = match
         return added
 
     def apply_master1_update(self, new_ruggers: Set[str], new_cabal_wallets: Set[str]) -> int:
         """Hot-merge newly clustered Master 1 synchronous non-default gas SERIAL_RUGGER wallets."""
         clean_ruggers = {w for w in new_ruggers if not self.is_global_public_bot(w)}
         before = len(self.serial_rugger_wallets)
+        before_cabals = len(self.cabal_wallets)
         self.serial_rugger_wallets.update(clean_ruggers)
         self.cabal_wallets.update(new_cabal_wallets)
-        return len(self.serial_rugger_wallets) - before
+        self._dirty_serial_ruggers.update(clean_ruggers)
+        self._dirty_cabal_wallets.update(new_cabal_wallets)
+        added = len(self.serial_rugger_wallets) - before
+        if added > 0 or len(self.cabal_wallets) > before_cabals:
+            self._has_unsaved_changes = True
+        return added
+
+    @property
+    def has_unsaved_changes(self) -> bool:
+        return self._has_unsaved_changes
+
+    def mark_snapshot_saved(self) -> None:
+        self._has_unsaved_changes = False
+
+    def export_runtime_snapshot(self) -> Dict[str, Any]:
+        """Serialize incremental runtime L1 / L1b / L3 intelligence for SQLite persistence."""
+        return {
+            "schema_version": self.cfg.schema_version,
+            "dev_launch_counts": dict(self._dirty_dev_counts),
+            "syndicate_lookup": {
+                w: [m.syndicate_id, m.role, m.tag]
+                for w, m in self._dirty_syndicates.items()
+            },
+            "serial_rugger_wallets": sorted(self._dirty_serial_ruggers),
+            "cabal_wallets": sorted(self._dirty_cabal_wallets),
+        }
+
+    def restore_runtime_snapshot(self, snapshot: Optional[Dict[str, Any]]) -> Dict[str, int]:
+        """Overlay persisted runtime intelligence onto Day-0 seeds without losing multi-restart deltas."""
+        if not snapshot or not isinstance(snapshot, dict):
+            return {"devs": 0, "syndicate_wallets": 0, "serial_ruggers": 0, "cabal_wallets": 0}
+
+        restored_devs = 0
+        for dev_w, cnt in (snapshot.get("dev_launch_counts") or {}).items():
+            dw = str(dev_w)
+            c = int(cnt)
+            if not dw or dw == "UNKNOWN_DEV" or c <= 0:
+                continue
+            merged = max(self.dev_launch_counts.get(dw, 0), c)
+            self.dev_launch_counts[dw] = merged
+            self._dirty_dev_counts[dw] = merged
+            restored_devs += 1
+
+        restored_syn = 0
+        for wallet, info in (snapshot.get("syndicate_lookup") or {}).items():
+            ws = str(wallet)
+            if not ws or self.is_global_public_bot(ws) or not (isinstance(info, list) and len(info) >= 3):
+                continue
+            match = SyndicateMatch(wallet=ws, syndicate_id=str(info[0]), role=str(info[1]), tag=str(info[2]))
+            self.syndicate_lookup[ws] = match
+            self._dirty_syndicates[ws] = match
+            restored_syn += 1
+
+        restored_rug = 0
+        for w in snapshot.get("serial_rugger_wallets") or []:
+            ws = str(w)
+            if ws and not self.is_global_public_bot(ws):
+                self.serial_rugger_wallets.add(ws)
+                self._dirty_serial_ruggers.add(ws)
+                restored_rug += 1
+
+        restored_cabal = 0
+        for w in snapshot.get("cabal_wallets") or []:
+            ws = str(w)
+            if ws:
+                self.cabal_wallets.add(ws)
+                self._dirty_cabal_wallets.add(ws)
+                restored_cabal += 1
+
+        self._has_unsaved_changes = False
+        return {
+            "devs": restored_devs,
+            "syndicate_wallets": restored_syn,
+            "serial_ruggers": restored_rug,
+            "cabal_wallets": restored_cabal,
+        }
 
     def stats(self) -> Dict[str, Any]:
         bl_cnt = sum(1 for m in self.syndicate_lookup.values() if m.tag == "BLACKLIST_BURNER_RUG_EMPIRE")

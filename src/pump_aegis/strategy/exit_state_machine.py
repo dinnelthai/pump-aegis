@@ -236,15 +236,20 @@ class ExitStateMachine:
                 pos.outer_open_price = state.outer_open_price_sol_per_m or p_out
             pos.outer_peak_price = max(pos.outer_peak_price, p_out)
 
-            hit_outer_tp = p_out >= max(pos.fill_price_sol_per_m, pos.outer_open_price) * ex_cfg.outer_tp_multiple
+            outer_anchor = max(pos.fill_price_sol_per_m, pos.outer_open_price)
+            trail_activated = pos.outer_peak_price >= outer_anchor * ex_cfg.outer_tp_multiple
             hit_outer_trail = (
-                pos.outer_peak_price >= pos.outer_open_price * 1.15
+                trail_activated
                 and p_out <= pos.outer_peak_price * (1.0 - ex_cfg.outer_peak_drawdown_pct)
             )
             hit_outer_sl = p_out <= pos.outer_open_price * (1.0 - ex_cfg.outer_open_stop_drawdown_pct)
 
-            if hit_outer_tp or hit_outer_trail or hit_outer_sl:
-                tag = "OUTER_1_5X_TP" if hit_outer_tp else ("OUTER_TRAIL_20PCT" if hit_outer_trail else "OUTER_OPEN_SL_25PCT")
+            if hit_outer_trail or hit_outer_sl:
+                tag = (
+                    f"OUTER_TRAIL_{int(round(ex_cfg.outer_peak_drawdown_pct * 100))}PCT_UNCAPPED"
+                    if hit_outer_trail
+                    else "OUTER_OPEN_SL_25PCT"
+                )
                 return self._issue_exit(
                     pos=pos,
                     reason=PositionLifecycleState.CLOSED,
@@ -325,7 +330,7 @@ class ExitStateMachine:
         pos.exit_ts = exit_ts
         pos.exit_price_sol_per_m = exit_price_sol_per_m
         pos.exit_reason = inst.reason.value if inst is not None else pos.state.value
-        pos.realized_pnl_pct = round(max(-95.0, min(1500.0, blended_ret * 100.0)), 3)
+        pos.realized_pnl_pct = round(max(-99.0, min(100_000.0, blended_ret * 100.0)), 3)
         pos.realized_net_sol = round(pos.order_sol * (pos.realized_pnl_pct / 100.0), 6)
         pos.remaining_fraction = 0.0
         pos.pending_exit = None

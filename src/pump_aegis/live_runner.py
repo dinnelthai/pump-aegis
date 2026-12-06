@@ -81,8 +81,16 @@ class LiveBotRunner:
             require_observed_create=scfg.require_observed_create,
             block_entries_after_gap=scfg.block_entries_after_gap,
             self_wallet=self.executor.wallet_str if self.executor is not None else "",
+            store=self.store,
         )
         self.engine.trading_mode = self.mode
+        for p_dict in reversed(self.store.list_positions(limit=2000)):
+            m = str(p_dict.get("mint") or "")
+            if m and (int(p_dict.get("fill_ts") or 0) > 0 or p_dict.get("state") not in ("IDLE", "", None)):
+                self.engine.evaluator._bot_entered_mints[m] = None
+                self.engine.evaluator._bot_entered_mints.move_to_end(m)
+        while len(self.engine.evaluator._bot_entered_mints) > self.engine.evaluator.max_tracked_mints:
+            self.engine.evaluator._bot_entered_mints.popitem(last=False)
         if trader is not None:
             trader.alert_fn = self.engine.signal_hub._send_telegram
             trader.position_listener = self._on_position_update
@@ -199,6 +207,7 @@ class LiveBotRunner:
         if self.executor is not None:
             await self.executor.broadcaster.close()
         if self.engine is not None:
+            self.engine.persist_reputation_snapshot(force=True)
             await self.engine.signal_hub.close()
         if self.rpc is not None:
             await self.rpc.close()

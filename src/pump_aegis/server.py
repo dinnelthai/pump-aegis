@@ -20,8 +20,8 @@ from pump_aegis.models import ChainEvent, EventKind
 
 def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optional[str] = None) -> FastAPI:
     app = FastAPI(
-        title="Pump-Aegis v2.1 Signal Terminal & Auto-Bot API",
-        version="2.1.0",
+        title="Pump-Aegis v2.2 Signal Terminal & Auto-Bot API",
+        version="2.2.0",
     )
     eng = engine or PumpAegisEngine()
     app.state.engine = eng
@@ -56,7 +56,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
     async def index() -> HTMLResponse:
         if web_html_path.exists():
             return HTMLResponse(web_html_path.read_text(encoding="utf-8"))
-        return HTMLResponse("<h1>Pump-Aegis v2.1 API Online</h1>")
+        return HTMLResponse("<h1>Pump-Aegis v2.2 API Online</h1>")
 
     @app.get("/api/status")
     async def get_status() -> JSONResponse:

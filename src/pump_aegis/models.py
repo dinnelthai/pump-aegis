@@ -100,8 +100,8 @@ class SignalCard:
 
     signal_id: str
     mint: str
-    structure: str  # "S1" | "S2" | "S3"
-    branch: str     # "S1_A_LOCKED_BUNDLE" | "S1_B_CLEAN_WASHOUT" | "S2_VELOCITY_SURGE" | "S3_FAST_SPRINT"
+    structure: str  # "S1" | "S2" | "S3" | "GRAD_WATCH"
+    branch: str     # "S1_A_LOCKED_BUNDLE" | "S1_B_CLEAN_WASHOUT" | "S2_VELOCITY_SURGE" | "S2_B_VWAP_CONSOLIDATION" | "S3_FAST_SPRINT" | "GRAD_94_*"
     slot: int
     block_time: int
     elapsed_sec: int

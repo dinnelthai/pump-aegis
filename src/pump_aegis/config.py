@@ -52,6 +52,7 @@ class ProtocolConfig:
     max_inner_single_tick_jump_ratio: float
     migration_min_tokens_ui: float
     spl_stealth_transfer_min_tokens_ui: float
+    reject_mayhem_coins: bool = True
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,10 @@ class RuntimeConfig:
     bot_enabled_structures: Tuple[str, ...]
     human_enabled_structures: Tuple[str, ...]
     max_entries_per_mint: int
+    human_s1_branches: Tuple[str, ...] = ("S1_B_CLEAN_WASHOUT",)
+    grad_watch_enabled: bool = True
+    grad_watch_curve_min: float = 92.0
+    grad_watch_curve_max: float = 96.0
 
 
 @dataclass(frozen=True)
@@ -122,6 +127,13 @@ class S2Config:
     min_net10s_sol: float
     require_above_vwap: bool
     near_peak_curve_ratio: float
+    branch_b_enabled: bool = True
+    branch_b_min_vwap_ratio: float = 1.02
+    branch_b_min_sec_since_peak: int = 15
+    branch_b_max_sec_since_peak: int = 60
+    branch_b_min_u10s_buyers: int = 7
+    branch_b_min_net10s_sol: float = 2.5
+    branch_b_require_zero_insider_sell: bool = True
 
 
 @dataclass(frozen=True)
@@ -136,6 +148,8 @@ class S3Config:
     min_net10s_sol: float
     require_above_vwap: bool
     near_peak_curve_ratio: float
+    max_s01_unexited_pct: float = 12.0
+    min_live_purity_score: float = 65.0
 
 
 @dataclass(frozen=True)
@@ -282,7 +296,7 @@ class StrategyConfig:
         )
 
         return cls(
-            schema_version=str(raw.get("schema_version", "2.1.0")),
+            schema_version=str(raw.get("schema_version", "2.2.0")),
             protocol=ProtocolConfig(**raw["protocol"]),
             runtime=RuntimeConfig(
                 heartbeat_circuit_breaker_ms=int(rt["heartbeat_circuit_breaker_ms"]),
@@ -293,6 +307,10 @@ class StrategyConfig:
                 bot_enabled_structures=tuple(rt["bot_enabled_structures"]),
                 human_enabled_structures=tuple(rt["human_enabled_structures"]),
                 max_entries_per_mint=int(rt["max_entries_per_mint"]),
+                human_s1_branches=tuple(rt.get("human_s1_branches", ["S1_B_CLEAN_WASHOUT"])),
+                grad_watch_enabled=bool(rt.get("grad_watch_enabled", True)),
+                grad_watch_curve_min=float(rt.get("grad_watch_curve_min", 92.0)),
+                grad_watch_curve_max=float(rt.get("grad_watch_curve_max", 96.0)),
             ),
             gates=GatesConfig(**raw["gates"]),
             s1=S1Config(**raw["structures"]["S1"]),

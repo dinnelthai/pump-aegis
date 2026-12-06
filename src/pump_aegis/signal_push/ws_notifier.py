@@ -14,11 +14,29 @@ from pump_aegis.models import PositionRecord, SignalCard
 
 
 def format_telegram_signal_markdown(card: SignalCard) -> str:
-    """Render concise institutional signal card for human traders (primary S2 + S3)."""
+    """Render concise institutional signal card for human traders (`S2 + S1_B` entries + `92%-96%` graduation watch)."""
     badge_line = f"\n{card.mm_syndicate_badge}" if card.mm_syndicate_badge else ""
     branch_safe = card.branch.replace("_", "-")
+    if card.structure == "GRAD_WATCH":
+        if card.branch == "GRAD_94_DANGER_EXIT_100":
+            head = "🔴 *Pump-Aegis v2.2 | 92%-96% 毕业危险抢跑预警*"
+            action = "已持仓建议 *100% 抢跑清仓*，严禁高位裸追或格局外盘"
+        elif card.branch == "GRAD_94_HEALTHY_60_40":
+            head = "🟣 *Pump-Aegis v2.2 | 92%-96% 毕业白名单观察卡 (抽六留四)*"
+            action = "禁止内盘盲追；已持仓先卖 *60%* 锁利，留 *40%* 博外盘 >=1.5x 无上限移动止盈"
+        else:
+            head = "🟡 *Pump-Aegis v2.2 | 92%-96% 临近毕业分流观察*"
+            action = "中性筹码池，已持仓建议内盘稳健止盈落袋，禁止高位裸追"
+        return (
+            f"{head}{badge_line}\n"
+            f"• *Mint*: `{card.mint}`\n"
+            f"• *曲线进度*: `{card.curve_pct:.1f}%` | *纯度*: `{card.live_purity_score:.1f}` | *底部换手*: `{card.early_float_turnover * 100:.0f}%`\n"
+            f"• *团伙未出仓*: `{card.cabal_hold_pct:.1f}%` | *S01 未出清*: `{card.s01_unexited_pct:.1f}%`\n"
+            f"• *分流建议*: {action}\n"
+            f"• [Pump.fun](https://pump.fun/coin/{card.mint}) · [GMGN](https://gmgn.ai/sol/token/{card.mint})"
+        )
     return (
-        f"🟢 *Pump-Aegis v2.1 | {card.structure} ({branch_safe})*{badge_line}\n"
+        f"🟢 *Pump-Aegis v2.2 | {card.structure} ({branch_safe})*{badge_line}\n"
         f"• *Mint*: `{card.mint}`\n"
         f"• *曲线进度*: `{card.curve_pct:.1f}%` (最高 `{card.peak_curve_pct:.1f}%`)\n"
         f"• *10s 脉冲*: `{card.u10s_buyers}` 独立真买家 | 净流入 `{card.net10s_sol:+.2f} SOL`\n"

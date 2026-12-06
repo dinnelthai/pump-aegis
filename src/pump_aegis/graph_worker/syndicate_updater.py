@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+import hashlib
 from itertools import combinations
-from typing import Deque, Dict, Iterable, List, Sequence, Set, Tuple
+from typing import Any, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import networkx as nx
 
@@ -115,7 +116,8 @@ def _compute_master5_from_snapshot(
         else:
             tag = "GRAYLIST_ROTATION_CLUSTER"
 
-        sid = f"LIVE_SYN_{idx:04d}"
+        digest = hashlib.blake2s(",".join(devs[:4] + bnds[:4] + spls[:4]).encode("utf-8"), digest_size=3).hexdigest().upper()
+        sid = f"LIVE_SYN_{digest}"
         for dw in devs:
             discovered[dw] = SyndicateMatch(wallet=dw, syndicate_id=sid, role="BURNER_DEV", tag=tag)
         for bw in bnds:
@@ -203,16 +205,28 @@ class SyndicateGraphUpdater:
         cfg: StrategyConfig,
         reputation: ReputationStore,
         rolling_window_sec: int = 96 * 3600,
+        store: Optional[Any] = None,
     ) -> None:
         self.cfg = cfg
         self.reputation = reputation
         self.rolling_window_sec = rolling_window_sec
+        self.store = store
         self._completed_pools: Deque[CompletedPoolSummary] = deque()
         self.last_master5_refresh_ts: int = 0
         self.last_master1_refresh_ts: int = 0
         self.master5_updates_applied: int = 0
         self.master1_updates_applied: int = 0
         self._refresh_lock = asyncio.Lock()
+
+    def persist_reputation_if_configured(self, force: bool = False) -> bool:
+        """Checkpoint incremental L1 / L1b / L3 intelligence to SQLite when configured."""
+        if self.store is None or not hasattr(self.store, "save_reputation_snapshot"):
+            return False
+        if not force and not self.reputation.has_unsaved_changes:
+            return False
+        self.store.save_reputation_snapshot(self.reputation.export_runtime_snapshot())
+        self.reputation.mark_snapshot_saved()
+        return True
 
     @property
     def archived_pools_count(self) -> int:
@@ -286,6 +300,7 @@ class SyndicateGraphUpdater:
                 added_m1 = self.reputation.apply_master1_update(ruggers, cabals)
                 self.master1_updates_applied += added_m1
                 self.last_master1_refresh_ts = latest_ts
+            self.persist_reputation_if_configured()
             return {"new_master5_wallets": added_m5, "new_master1_ruggers": added_m1}
 
     def refresh_master5_syndicates(self) -> int:
@@ -293,6 +308,7 @@ class SyndicateGraphUpdater:
         discovered = _compute_master5_from_snapshot(tuple(self._completed_pools), self.cfg.master5_graph, pub_bots, rolling_counts)
         added = self.reputation.apply_master5_update(discovered)
         self.master5_updates_applied += added
+        self.persist_reputation_if_configured()
         return added
 
     def refresh_master1_cabals(self) -> int:
@@ -300,4 +316,5 @@ class SyndicateGraphUpdater:
         new_ruggers, new_cabals = _compute_master1_from_snapshot(tuple(self._completed_pools), self.cfg.master1_graph, pub_bots)
         added = self.reputation.apply_master1_update(new_ruggers, new_cabals)
         self.master1_updates_applied += added
+        self.persist_reputation_if_configured()
         return added

@@ -1,0 +1,383 @@
+"""Regression suite for all 6 Pump-Aegis v2.2 (60-Day Empirical Calibration) upgrades:
+1. Human push routing (`S2 + S1_B` only, no S3 naked chase) + `92%-96%` Graduation Bifurcation Watch cards + S3 purity/unexited gates
+2. Uncapped outer-pool 40% moonbag trailing stop (`>=1.50x` activates 22% peak trail, rides 20x+ super-runners)
+3. SQLite `reputation_snapshots` persistence & lossless multi-restart recovery (`dev_launch_counts`, `LIVE_SYN_*`, `SERIAL_RUGGER`)
+4. `S2_B_VWAP_CONSOLIDATION` (15-60s post-peak above `1.02 * live_vwap` with zero insider sells)
+5. 2-hop SPL stealth transfer bridge unmasking (`Dev -> Slot0 Bundler -> SPL Bridge`) + `reject_mayhem_coins = True` default
+6. Canary `100k` Jito tip friction calibration (`5x` uncapped emergency tip) + `S1=0.8 / S2=1.2` Sharpe sizing tilt
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from pump_aegis.chain.constants import TOKEN_PROGRAM
+from pump_aegis.chain.rpc_client import BlockhashCache, MultiRpcClient, RpcEndpoint
+from pump_aegis.config import StrategyConfig
+from pump_aegis.engine import PumpAegisEngine
+from pump_aegis.execution.order_executor import MintMeta, PumpOrderExecutor, TxBroadcaster
+from pump_aegis.live_config import SenderCfg, load_live_config
+from pump_aegis.models import (
+    ChainEvent,
+    CompletedPoolSummary,
+    EventKind,
+    LethalGateCode,
+    PositionLifecycleState,
+)
+from pump_aegis.risk.risk_manager import RiskManager
+from pump_aegis.signal_push.ws_notifier import format_telegram_signal_markdown
+from pump_aegis.state.persistence import TradeStore
+from pump_aegis.state.reputation_store import ReputationStore
+from pump_aegis.state.token_live_state import TickUpdateResult, TokenLiveState
+from pump_aegis.strategy.exit_state_machine import ExitStateMachine
+from pump_aegis.strategy.lethal_gates import evaluate_lethal_gates
+from pump_aegis.strategy.triggers_s1_s2_s3 import SpecialStructureEvaluator
+
+from tests.test_live_trader import MINT, WALLET, FakeExecutor, _card, _setup
+
+
+def test_human_routing_s1b_only_s3_tightened_and_94_graduation_watch_cards() -> None:
+    """Item 1: Human channel receives S2 + S1_B + GRAD_WATCH (never S1_A or S3); S3 blocks high insider bag & low purity."""
+    cfg = StrategyConfig.load()
+    assert cfg.runtime.human_enabled_structures == ("S2", "S1")
+    assert cfg.runtime.human_s1_branches == ("S1_B_CLEAN_WASHOUT",)
+    assert cfg.s3.max_elapsed_sec == 120 and cfg.s3.min_buyer_dispersion == 0.55
+    assert cfg.s3.max_s01_unexited_pct == 12.0 and cfg.s3.min_live_purity_score == 65.0
+
+    ev_eval = SpecialStructureEvaluator(cfg)
+    assert ev_eval._resolve_channels("S1", "S1_A_LOCKED_BUNDLE", "MintA1111111111111111111111111111111111pump") == ("BOT",)
+    assert ev_eval._resolve_channels("S1", "S1_B_CLEAN_WASHOUT", "MintB1111111111111111111111111111111111pump") == ("BOT", "HUMAN")
+    assert ev_eval._resolve_channels("S2", "S2_B_VWAP_CONSOLIDATION", "MintC1111111111111111111111111111111111pump") == ("BOT", "HUMAN")
+    assert ev_eval._resolve_channels("S3", "S3_FAST_SPRINT", "MintD1111111111111111111111111111111111pump") == ()
+    assert ev_eval._resolve_channels("GRAD_WATCH", "GRAD_94_HEALTHY_60_40", "MintE1111111111111111111111111111111111pump") == ("HUMAN",)
+
+    # 1a. S3 rejects fake sprint when s01_unexited_pct > 12.0% (e.g. 25% locked insider bag pumped to 80%)
+    rep = ReputationStore(cfg)
+    fake_mint = "FakeSprint11111111111111111111111111111pump"
+    st_fake = TokenLiveState(fake_mint, cfg, rep)
+    st_fake.apply_event(ChainEvent(mint=fake_mint, kind=EventKind.MINT, slot=10, block_time=1000, token_amount_ui=1e9, ori_sender="DevFake111111111111111111111111111111111111"))
+    st_fake.apply_event(ChainEvent(mint=fake_mint, kind=EventKind.BUY, slot=10, block_time=1000, sol_amount=8.0, token_amount_ui=250_000_000.0, trader_wallet="DevFake111111111111111111111111111111111111"))
+    s3_cards = []
+    for i in range(10):
+        ev = ChainEvent(mint=fake_mint, kind=EventKind.BUY, slot=15 + i, block_time=1010 + i, sol_amount=6.2, token_amount_ui=50_000_000.0, trader_wallet=f"OrgBuyer{i:02d}_111111111111111111111111111111")
+        st_fake.apply_event(ev)
+        s3_cards.extend(c for c in ev_eval.evaluate_on_buy_swap(st_fake, ev) if c.structure == "S3")
+    assert s3_cards == []  # Blocked by s01_unexited_pct == 25.0% > 12.0%!
+
+    # 1b. 92%-96% Graduation Bifurcation Watch card emits HUMAN-only whitelist & danger warning cards (never BOT entry)
+    eng = PumpAegisEngine(load_dev_history=False)
+    grad_mint = "GradWatch941111111111111111111111111111pump"
+    eng.process_event_sync(ChainEvent(mint=grad_mint, kind=EventKind.MINT, slot=1, block_time=2000, token_amount_ui=1e9, ori_sender="CleanGradDev1111111111111111111111111111111"))
+    # Early buyers accumulate bottom <30% curve (~26 SOL) and rotate >=85% float above 30% curve -> healthy turnover
+    for e_idx in range(6):
+        w_early = f"EarlyFloat{e_idx:02d}_11111111111111111111111111111"
+        eng.process_event_sync(ChainEvent(mint=grad_mint, kind=EventKind.BUY, slot=5 + e_idx, block_time=2005 + e_idx, sol_amount=4.5, token_amount_ui=60_000_000.0, trader_wallet=w_early))
+    for e_idx in range(5):
+        w_early = f"EarlyFloat{e_idx:02d}_11111111111111111111111111111"
+        eng.process_event_sync(ChainEvent(mint=grad_mint, kind=EventKind.SELL, slot=12 + e_idx, block_time=2012 + e_idx, sol_amount=4.4, token_amount_ui=58_000_000.0, trader_wallet=w_early))
+
+    watch_cards = []
+    for i in range(16):
+        ev = ChainEvent(mint=grad_mint, kind=EventKind.BUY, slot=20 + i, block_time=2030 + i * 5, sol_amount=5.0, token_amount_ui=35_000_000.0, trader_wallet=f"GradBuyer{i:02d}_11111111111111111111111111111")
+        watch_cards.extend(c for c in eng.process_event_sync(ev) if c.structure == "GRAD_WATCH")
+
+    assert len(watch_cards) == 1
+    wc = watch_cards[0]
+    assert wc.branch == "GRAD_94_HEALTHY_60_40"
+    assert wc.target_channels == ("HUMAN",) and wc.max_buy_slippage_pct == 0.0
+    md = format_telegram_signal_markdown(wc)
+    assert "毕业白名单观察卡" in md and "抽六留四" in md
+
+    # Danger graduation watch card when SPL dispersion occurred prior to 92%-96%
+    danger_mint = "DangerWatch1111111111111111111111111111pump"
+    eng.process_event_sync(ChainEvent(mint=danger_mint, kind=EventKind.MINT, slot=1, block_time=3000, token_amount_ui=1e9, ori_sender="DangerDev1111111111111111111111111111111111"))
+    eng.process_event_sync(ChainEvent(mint=danger_mint, kind=EventKind.TRANSFER_OR_MIGRATION, slot=2, block_time=3001, token_amount_ui=5_000_000.0, ori_sender="DangerDev1111111111111111111111111111111111", receiver="WhiteWallet11111111111111111111111111111111"))
+    danger_cards = []
+    for i in range(16):
+        ev = ChainEvent(mint=danger_mint, kind=EventKind.BUY, slot=5 + i, block_time=3005 + i, sol_amount=5.1, token_amount_ui=35_000_000.0, trader_wallet=f"DangerBuyer{i:02d}_111111111111111111111111111")
+        danger_cards.extend(c for c in eng.process_event_sync(ev) if c.structure == "GRAD_WATCH")
+    assert len(danger_cards) == 1 and danger_cards[0].branch == "GRAD_94_DANGER_EXIT_100"
+    assert "危险抢跑预警" in format_telegram_signal_markdown(danger_cards[0])
+
+
+def test_outer_moonbag_rides_20x_super_runner_without_1_5x_cap() -> None:
+    """Item 2: Outer 40% moonbag activates trailing stop at >=1.5x and captures 20x runner until 22% pullback."""
+    cfg = StrategyConfig.load()
+    exit_sm = ExitStateMachine(cfg)
+    card = _card(MINT, 0.05)
+    pos = exit_sm.create_pending_position(card, order_sol=0.25)
+    exit_sm.confirm_buy_fill(pos, fill_slot=10, fill_ts=100, fill_price_sol_per_m=0.05)
+
+    # Settle 94% bifurcation (sell 60% inner at 0.35 SOL/M, keep 40% moonbag)
+    exit_sm._issue_exit(pos, PositionLifecycleState.BIFURCATION_94, 0.60, 20, 120, 0.35, False, "split")
+    exit_sm.confirm_exit_fill(pos, exit_slot=21, exit_ts=121, exit_price_sol_per_m=0.35)
+    assert pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG and pos.remaining_fraction == 0.40
+
+    st = TokenLiveState(MINT, cfg, ReputationStore(cfg))
+    st.is_outer_pool = True
+    st.is_graduated = True
+    tick = TickUpdateResult(is_outer_pool_swap=True)
+
+    # Climb from 0.40 open -> 0.65 (1.625x >= 1.5x) -> 2.0 (5x) -> 8.0 (20x!) with minor 10% dip to 7.2 (<22% drawdown): NEVER exits early!
+    for idx, p_out in enumerate([0.40, 0.65, 2.0, 8.0, 7.20], start=1):
+        if st.outer_open_price_sol_per_m <= 0:
+            st.outer_open_price_sol_per_m = p_out
+        st.outer_last_price_sol_per_m = p_out
+        st.outer_peak_price_sol_per_m = max(st.outer_peak_price_sol_per_m, p_out)
+        assert exit_sm.evaluate_tick(pos, st, tick, 30 + idx, 130 + idx) is None
+
+    # Pullback 25% from 8.0 peak -> 6.00 (<= 8.0 * 0.78 = 6.24) -> fires uncapped trailing exit at 15x open!
+    st.outer_last_price_sol_per_m = 6.00
+    inst = exit_sm.evaluate_tick(pos, st, tick, 40, 150)
+    assert inst is not None and "UNCAPPED" in inst.note and inst.urgent_zero_ms is False
+    exit_sm.confirm_exit_fill(pos, exit_slot=41, exit_ts=151, exit_price_sol_per_m=6.00)
+    assert pos.state == PositionLifecycleState.CLOSED
+    assert pos.realized_pnl_pct > 4_000.0  # Massive 20x right-tail preserved (previously clipped at +50% / 1500%)!
+
+
+def test_reputation_store_sqlite_persistence_survives_multiple_restarts(tmp_path: Path) -> None:
+    """Item 3: Incremental dev_launch_counts, LIVE_SYN_* bridges, and SERIAL_RUGGERs survive restarts losslessly."""
+    db_path = tmp_path / "reputation_persist.db"
+    store1 = TradeStore(db_path)
+    eng1 = PumpAegisEngine(load_dev_history=False, store=store1)
+
+    fresh_dev_1 = "LiveFactoryDev1_111111111111111111111111111"
+    live_bridge = "LiveBurnerBridge999999999999999999999999999"
+    cabal_a = "LiveGasRuggerA11111111111111111111111111111"
+    cabal_b = "LiveGasRuggerB11111111111111111111111111111"
+
+    # 1. Live genesis mint increments dev_launch_counts
+    eng1.process_event_sync(ChainEvent(mint="Mint1_111111111111111111111111111111111pump", kind=EventKind.MINT, slot=1, block_time=1000, token_amount_ui=1e9, ori_sender=fresh_dev_1))
+
+    # 2. L6 GraphUpdater discovers a new Master 5 burner bridge & Master 1 SERIAL_RUGGER pair and auto-persists to SQLite
+    for k in range(3):
+        eng1.graph_updater.ingest_completed_pool(
+            CompletedPoolSummary(
+                mint=f"LiveRug_{k}_11111111111111111111111111111pump",
+                dev_wallet=f"RotBurnerDev_{k}_111111111111111111111111111",
+                has_genesis_mint=True,
+                is_graduated=False,
+                genesis_slot=200 + k * 50,
+                genesis_ts=2000 + k * 1000,
+                end_ts=2400 + k * 1000,
+                all_traders={live_bridge, cabal_a, cabal_b},
+                bundler_bridge_candidates={live_bridge},
+                insider_net_sol=3.0,
+                sync_gas_buckets={(205 + k * 50, 1, 5450): {cabal_a, cabal_b}},
+                wallet_buy_tokens={cabal_a: 10e6, cabal_b: 10e6},
+                wallet_sell_tokens={cabal_a: 9.8e6, cabal_b: 9.8e6},
+            )
+        )
+    eng1.graph_updater.refresh_master5_syndicates()
+    eng1.graph_updater.refresh_master1_cabals()
+    eng1.persist_reputation_snapshot(force=True)
+    store1.close()
+
+    # Restart #1: fresh engine restores from SQLite and immediately blocks L1, L1b, and L3!
+    store2 = TradeStore(db_path)
+    eng2 = PumpAegisEngine(load_dev_history=False, store=store2)
+    assert eng2.reputation.get_dev_prior_launches(fresh_dev_1) == 1
+    assert eng2.reputation.is_blacklist_burner_bridge(live_bridge) is True
+    assert eng2.reputation.is_serial_rugger(cabal_a) is True and eng2.reputation.is_serial_rugger(cabal_b) is True
+
+    # Run 2 observes a second dev and checkpoints on shutdown -> Restart #2 keeps BOTH Run 1 & Run 2 deltas!
+    fresh_dev_2 = "LiveFactoryDev2_111111111111111111111111111"
+    eng2.process_event_sync(ChainEvent(mint="Mint2_111111111111111111111111111111111pump", kind=EventKind.MINT, slot=500, block_time=9000, token_amount_ui=1e9, ori_sender=fresh_dev_2))
+    eng2.persist_reputation_snapshot(force=True)
+    store2.close()
+
+    store3 = TradeStore(db_path)
+    eng3 = PumpAegisEngine(load_dev_history=False, store=store3)
+    assert eng3.reputation.get_dev_prior_launches(fresh_dev_1) == 1
+    assert eng3.reputation.get_dev_prior_launches(fresh_dev_2) == 1
+    assert eng3.reputation.is_blacklist_burner_bridge(live_bridge) is True
+    assert eng3.reputation.is_serial_rugger(cabal_a) is True
+    store3.close()
+
+
+def test_s2b_vwap_consolidation_reignition_trigger() -> None:
+    """Item 4: S2_B_VWAP_CONSOLIDATION fires when holding >=1.02 * live_vwap for 15-60s post-peak with 0 insider sells."""
+    cfg = StrategyConfig.load()
+    rep = ReputationStore(cfg)
+    ev_eval = SpecialStructureEvaluator(cfg)
+    mint = "S2BConsolidation11111111111111111111111pump"
+    st = TokenLiveState(mint, cfg, rep)
+
+    st.apply_event(ChainEvent(mint=mint, kind=EventKind.MINT, slot=100, block_time=1000, token_amount_ui=1e9, ori_sender="CleanDevS2B11111111111111111111111111111111"))
+    # Initial wave of 10 organic buyers reaches ~40% peak at t=1009 (low price ~0.045 -> anchors VWAP low)
+    for i in range(10):
+        st.apply_event(ChainEvent(mint=mint, kind=EventKind.BUY, slot=105 + i, block_time=1001 + i, sol_amount=3.5, token_amount_ui=75_000_000.0, trader_wallet=f"Wave1Buyer{i:02d}_11111111111111111111111111111"))
+    peak_cp = st.peak_curve_pct
+    assert 38.0 <= peak_cp <= 45.0
+
+    # Organic profit-taking pulls curve back ~12% (to ~35% < peak * 0.98, so S2-A breakout CANNOT fire!)
+    st.apply_event(ChainEvent(mint=mint, kind=EventKind.SELL, slot=120, block_time=1015, sol_amount=4.5, token_amount_ui=70_000_000.0, trader_wallet="Wave1Buyer00_11111111111111111111111111111"))
+
+    # 25s after peak (t=1030..1036, sec_since_peak in [20..26]), 7 new buyers step in above 1.02 * live_vwap with +2.8 SOL net10s (< 9 buyers / 3.0 SOL of S2-A!)
+    emitted = []
+    for j in range(7):
+        ev = ChainEvent(
+            mint=mint,
+            kind=EventKind.BUY,
+            slot=150 + j,
+            block_time=1030 + j,
+            sol_amount=0.42,
+            token_amount_ui=6_500_000.0,  # ~0.0646 SOL/M >> 1.02 * live_vwap (~0.048)
+            trader_wallet=f"Wave2ConsolidationBuyer{j:02d}_1111111111111111",
+        )
+        st.apply_event(ev)
+        emitted.extend(ev_eval.evaluate_on_buy_swap(st, ev))
+
+    s2_cards = [c for c in emitted if c.structure == "S2"]
+    assert len(s2_cards) == 1
+    assert s2_cards[0].branch == "S2_B_VWAP_CONSOLIDATION"
+    assert st.curve_pct < st.peak_curve_pct * cfg.s2.near_peak_curve_ratio  # Confirmed NOT near-peak S2-A!
+
+    # Also verify S2-B triggers when the secondary re-ignition buy ITSELF reclaims/exceeds prior peak after 25s consolidation
+    mint2 = "S2BNewHighBreak111111111111111111111111pump"
+    st2 = TokenLiveState(mint2, cfg, rep)
+    st2.apply_event(ChainEvent(mint=mint2, kind=EventKind.MINT, slot=10, block_time=2000, token_amount_ui=1e9, ori_sender="CleanDevS2B2_111111111111111111111111111111"))
+    for i in range(10):
+        st2.apply_event(ChainEvent(mint=mint2, kind=EventKind.BUY, slot=13 + i, block_time=2001 + i, sol_amount=2.5, token_amount_ui=60_000_000.0, trader_wallet=f"EarlyB{i:02d}_11111111111111111111111111111111"))
+    st2.apply_event(ChainEvent(mint=mint2, kind=EventKind.SELL, slot=25, block_time=2012, sol_amount=1.8, token_amount_ui=35_000_000.0, trader_wallet="EarlyB00_11111111111111111111111111111111"))
+    emitted2 = []
+    for j in range(7):
+        ev2 = ChainEvent(
+            mint=mint2,
+            kind=EventKind.BUY,
+            slot=60 + j,
+            block_time=2032 + j,
+            sol_amount=0.40,
+            token_amount_ui=6_000_000.0,
+            trader_wallet=f"BreakB{j:02d}_11111111111111111111111111111111",
+        )
+        st2.apply_event(ev2)
+        emitted2.extend(ev_eval.evaluate_on_buy_swap(st2, ev2))
+    assert any(c.structure == "S2" and c.branch == "S2_B_VWAP_CONSOLIDATION" for c in emitted2)
+
+
+def test_two_hop_spl_bridge_unmasking_and_mayhem_coin_rejection(tmp_path: Path) -> None:
+    """Item 5: 2-hop `Dev -> Slot0 Bundler -> KnownBlacklistSPLBridge` triggers L1b & records bridge; mayhem coins rejected."""
+    cfg = StrategyConfig.load()
+    rep = ReputationStore.from_seed_dir(cfg)
+    mint = "TwoHopSpl111111111111111111111111111111pump"
+    st = TokenLiveState(mint, cfg, rep)
+
+    dev = "FreshBurnerDevTwoHop11111111111111111111111"
+    slot0_bundler = "CleanLookingBundler111111111111111111111111"
+    known_blacklist_spl = "6Kj5ChEZnyNjgATjjSvp8AveJRa9Nerjir2c4Nh2RVRp"  # DEC06_SYN_0002 BLACKLIST_BURNER_RUG_EMPIRE
+
+    st.apply_event(ChainEvent(mint=mint, kind=EventKind.MINT, slot=10, block_time=1000, token_amount_ui=1e9, ori_sender=dev))
+    st.apply_event(ChainEvent(mint=mint, kind=EventKind.BUY, slot=10, block_time=1000, sol_amount=2.0, token_amount_ui=60_000_000.0, trader_wallet=slot0_bundler))
+    assert st.seen_burner_empire_bridge is False
+
+    # Slot0 bundler (NOT dev_wallet!) transfers 5M tokens to known blacklist SPL dumper
+    st.apply_event(
+        ChainEvent(
+            mint=mint,
+            kind=EventKind.TRANSFER_OR_MIGRATION,
+            slot=14,
+            block_time=1005,
+            token_amount_ui=5_000_000.0,
+            ori_sender=slot0_bundler,
+            trader_wallet=slot0_bundler,
+            receiver=known_blacklist_spl,
+        )
+    )
+    assert st.seen_burner_empire_bridge is True
+    assert known_blacklist_spl in st._spl_bridge_candidates
+    verdict = evaluate_lethal_gates(st, cfg, 0.42)
+    assert verdict.passed is False and verdict.blocked_by == LethalGateCode.L1B_BURNER_BRIDGE
+
+    # Verify reject_mayhem_coins is True by default and blocks both state.is_mayhem and on-chain MintMeta.is_mayhem
+    _cfg, _store, _risk, ex, trader, st_live = _setup(tmp_path)
+    assert trader.live_cfg.execution.reject_mayhem_coins is True
+    st_live.is_mayhem = True
+    assert trader.on_bot_signal(_card(MINT, 0.04), st_live) is None
+    assert trader.rejected_signals == 1
+
+    # Also verify _run_buy cancels when token_program wasn't pre-populated and resolve_mint_meta discovers is_mayhem=True
+    _cfg2, _store2, _risk2, _ex2, trader2, st_live2 = _setup(tmp_path / "mayhem_meta")
+    st_live2.is_mayhem = False
+    st_live2.token_program = ""
+
+    class MayhemMetaExecutor(FakeExecutor):
+        async def resolve_mint_meta(self, mint: str, refresh: bool = False) -> MintMeta:
+            return MintMeta(mint=mint, token_program=str(TOKEN_PROGRAM), is_mayhem=True)
+
+    trader2.executor = MayhemMetaExecutor()  # type: ignore[assignment]
+
+    async def run_mayhem_buy() -> None:
+        pos = trader2.on_bot_signal(_card(MINT, 0.04), st_live2)
+        assert pos is not None
+        await trader2.drain()
+
+    asyncio.run(run_mayhem_buy())
+    assert len(trader2.cancelled_buys) == 1
+    assert trader2.cancelled_buys[0].exit_reason == "BUY_CANCELLED_MAYHEM_COIN"
+
+    # Also verify PurePumpScopeGuard rejects Mayhem CreateEvent/TradeEvent at ingestion front door
+    from pump_aegis.ingest.pumpfun_decoder import PurePumpScopeGuard
+
+    guard = PurePumpScopeGuard(cfg)
+    assert guard.allow_event(ChainEvent(mint="MayhemPool11111111111111111111111111111pump", kind=EventKind.MINT, slot=1, block_time=1, token_amount_ui=1e9, is_mayhem=True)) is False
+    assert guard.rejected_mayhem_count == 1
+
+
+def test_canary_tip_calibration_and_s2_s1_sharpe_sizing_tilt(tmp_path: Path, monkeypatch) -> None:
+    """Item 6: 0.10 SOL canary uses 100k non-urgent tip, 500k (5x) uncapped urgent tip, and S1=0.8 / S2=1.2 sizing."""
+    monkeypatch.setenv("HELIUS_API_KEY", "dummy")
+    repo = Path(__file__).resolve().parents[1]
+    lcfg = load_live_config(repo / "config" / "live.example.toml", dotenv_path=tmp_path / "empty.env")
+
+    assert lcfg.sender.buy_tip_lamports == 100_000
+    assert lcfg.sender.sell_tip_lamports == 100_000
+    assert lcfg.sender.urgent_tip_multiplier == 5.0
+    assert lcfg.execution.reject_mayhem_coins is True
+    assert lcfg.risk.structure_size_multipliers == {"S1": 0.8, "S2": 1.2, "S3": 0.6}
+
+    risk = RiskManager(lcfg.risk, "canary")
+    c_s1 = _card(MINT, 0.03)
+    c_s1.structure = "S1"
+    c_s2 = _card(MINT, 0.03)
+    c_s2.structure = "S2"
+    assert risk.size_for(c_s1) == 0.08
+    assert risk.size_for(c_s2) == 0.12
+
+    rpc = MultiRpcClient([RpcEndpoint("r", "https://rpc.local", send=False)])
+    bc = TxBroadcaster([SenderCfg("jito-ny", "jito", "https://jito.local/tx")], rpc=rpc)
+    ex = PumpOrderExecutor(WALLET, rpc, bc, BlockhashCache(rpc), lcfg.execution, lcfg.sender)
+    # Normal 0.10 SOL buy -> 100k lamports (0.10% friction); Urgent SL sell -> 500k lamports uncapped!
+    assert ex._tip_lamports("BUY", urgent=False, notional_lamports=100_000_000) == 100_000
+    assert ex._tip_lamports("SELL", urgent=False, notional_lamports=100_000_000) == 100_000
+    assert ex._tip_lamports("SELL", urgent=True, notional_lamports=50_000_000) == 500_000
+
+
+def test_moonbag_peak_watermark_persisted_across_restart(tmp_path: Path) -> None:
+    """Hardening: 20x outer moonbag high-water mark (`outer_peak_price`) is persisted to SQLite during polling."""
+    from tests.test_live_moonbag import MoonbagExecutor
+
+    _cfg, store, _risk, _ex, trader, st = _setup(tmp_path)
+    ex = MoonbagExecutor([0.06, 1.20])  # Opens at 0.06, climbs to 20x (1.20 SOL/M) without exiting yet
+    trader.executor = ex  # type: ignore[assignment]
+
+    async def run_before_crash() -> None:
+        trader.on_bot_signal(_card(MINT, st.last_price_sol_per_m), st)
+        await trader.drain()
+        tick = st.apply_event(ChainEvent(mint=MINT, kind=EventKind.BUY, slot=300, block_time=2_030, sol_amount=0.5, token_amount_ui=15_000_000.0, trader_wallet="RetailX111111111111111111111111111111111111"))
+        st.curve_pct = 95.0
+        st.bottom30_init_tokens, st.bottom30_sold_tokens = 100.0, 90.0
+        st.live_purity_score = 90.0
+        trader.on_tick(st, tick, 300, 2_030)
+        await trader.drain()
+        trader.update_graduation_flag(MINT, True)
+        await trader.maintenance_once({})  # 0.06 open
+        await trader.maintenance_once({})  # 1.20 peak (20x)
+
+    asyncio.run(run_before_crash())
+    restored_rows = store.load_open_positions(mode="live")
+    assert len(restored_rows) == 1
+    assert restored_rows[0].outer_open_price == 0.06
+    assert abs(restored_rows[0].outer_peak_price - 1.20) < 1e-9
+

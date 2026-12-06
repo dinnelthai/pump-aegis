@@ -396,6 +396,7 @@ class PurePumpScopeGuard:
         self.rejected_opening_price_count: int = 0
         self.rejected_oversize_sol_count: int = 0
         self.rejected_non_sol_quote_count: int = 0
+        self.rejected_mayhem_count: int = 0
 
     def _mark_rejected(self, mint: str) -> None:
         self._rejected_mints[mint] = None
@@ -430,10 +431,15 @@ class PurePumpScopeGuard:
         if ev.mint in self._rejected_mints:
             return False
 
-        # Strategy is calibrated on SOL-paired curves only: reject USDC / pump-coin quoted curves.
+        # Strategy is calibrated on SOL-paired standard curves only: reject non-SOL quote & Mayhem agent pools.
         if ev.quote_mint and ev.quote_mint not in _SOL_QUOTE_STRS:
             self._mark_rejected(ev.mint)
             self.rejected_non_sol_quote_count += 1
+            return False
+
+        if proto.reject_mayhem_coins and ev.is_mayhem:
+            self._mark_rejected(ev.mint)
+            self.rejected_mayhem_count += 1
             return False
 
         if ev.kind == EventKind.MINT:

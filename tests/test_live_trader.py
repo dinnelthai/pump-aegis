@@ -183,7 +183,7 @@ def test_live_trader_full_lifecycle_exact_pnl_and_sell_escalation(tmp_path: Path
         assert MINT in trader.active_positions
         p = trader.active_positions[MINT]
         assert p.state == PositionLifecycleState.HOLDING_INNER
-        assert p.cost_lamports == 102_500_000 and p.held_token_raw == 3_500_000_000_000
+        assert p.cost_lamports == 82_500_000 and p.held_token_raw == 3_500_000_000_000
 
         # +75% pump -> fixed take-profit -> sell (first attempt expires, escalated retry fills)
         tick = st.apply_event(ChainEvent(mint=MINT, kind=EventKind.BUY, slot=209, block_time=2_015, sol_amount=1.0, token_amount_ui=20_000_000.0, trader_wallet="Retail0002111111111111111111111111111111111"))
@@ -193,7 +193,7 @@ def test_live_trader_full_lifecycle_exact_pnl_and_sell_escalation(tmp_path: Path
     asyncio.run(scenario())
 
     buy_call = ex.calls[0]
-    assert buy_call["spend"] == 100_000_000  # risk.order_sol=0.1 * S1 multiplier 1.0
+    assert buy_call["spend"] == 80_000_000  # risk.order_sol=0.1 * S1 multiplier 0.8
     assert buy_call["min_tokens"] < 3_500_000_000_000  # chain-enforced 10% max-price cap
     sells = [c for c in ex.calls if c["side"] == "SELL"]
     assert len(sells) == 2 and sells[1]["fee"] > sells[0]["fee"]  # escalated priority fee
@@ -202,8 +202,8 @@ def test_live_trader_full_lifecycle_exact_pnl_and_sell_escalation(tmp_path: Path
     assert MINT not in trader.active_positions and len(trader.closed_positions) == 1
     closed = trader.closed_positions[0]
     assert closed.state == PositionLifecycleState.CLOSED and closed.exit_reason == "EXIT_ALL_TP"
-    assert closed.realized_net_sol == round((170_000_000 - 102_500_000) / 1e9, 9)
-    assert abs(closed.realized_pnl_pct - 67_500_000 / 102_500_000 * 100) < 1e-3
+    assert closed.realized_net_sol == round((170_000_000 - 82_500_000) / 1e9, 9)
+    assert abs(closed.realized_pnl_pct - 87_500_000 / 82_500_000 * 100) < 1e-3
     assert abs(risk.daily_net_sol - closed.realized_net_sol) < 1e-12
     assert abs(store.daily_realized_net_sol(modes=("live",)) - closed.realized_net_sol) < 1e-9
     assert store.load_open_positions("live") == []
@@ -216,9 +216,12 @@ def test_risk_manager_blocks_kill_switch_exposure_balance_and_loss_limit(tmp_pat
                    consecutive_loss_cooldown_sec=600, kill_switch_file=str(tmp_path / "KILL"))
     _cfg, store, risk, ex, trader, st = _setup(tmp_path, rcfg)
     card = _card(MINT, 0.03)
-    assert risk.check_entry(card, 0, 0.0, 5.0).ok
+    assert risk.check_entry(card, 0, 0.0, 5.0).order_sol == 0.24  # S1 = 0.8x * 0.30
+    s2_card = _card(MINT, 0.03)
+    s2_card.structure = "S2"
+    assert risk.check_entry(s2_card, 0, 0.0, 5.0).order_sol == 0.36  # S2 = 1.2x * 0.30
     assert risk.check_entry(card, 0, 0.3, 5.0).reason.startswith("MAX_EXPOSURE")
-    assert risk.check_entry(card, 0, 0.0, 0.30).reason.startswith("INSUFFICIENT_BALANCE")
+    assert risk.check_entry(card, 0, 0.0, 0.28).reason.startswith("INSUFFICIENT_BALANCE")
     s3 = _card(MINT, 0.03)
     s3.structure = "S3"
     assert risk.check_entry(s3, 0, 0.0, 5.0).reason.startswith("STRUCTURE_NOT_ALLOWED")

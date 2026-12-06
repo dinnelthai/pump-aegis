@@ -11,7 +11,7 @@ from typing import AsyncIterator, Callable, Optional
 import websockets
 
 from pump_aegis.config import StrategyConfig
-from pump_aegis.ingest.pumpfun_decoder import decode_pumpfun_anchor_log_data
+from pump_aegis.ingest.pumpfun_decoder import decode_program_logs
 from pump_aegis.models import ChainEvent
 
 
@@ -133,20 +133,20 @@ class SolanaPumpWsStream:
                         sig = str(val.get("signature") or "")
                         logs = val.get("logs") or []
                         now_ts = int(time.time())
-                        for line in logs:
-                            if line.startswith("Program data: "):
-                                b64 = line[len("Program data: ") :].strip()
-                                seq += 1
-                                ev = decode_pumpfun_anchor_log_data(
-                                    b64_payload=b64,
-                                    slot=slot,
-                                    block_time=now_ts,
-                                    tx_sig=sig,
-                                    seq_order=seq,
-                                )
-                                if ev is not None:
-                                    self.cb.decoded_events_count += 1
-                                    yield ev
+                        decoded = decode_program_logs(
+                            logs,
+                            slot=slot,
+                            tx_sig=sig,
+                            fallback_block_time=now_ts,
+                            seq_start=seq,
+                            source="ws_logs",
+                            expected_program_id=self.cfg.protocol.pumpfun_program_id,
+                        )
+                        if decoded:
+                            seq += len(decoded)
+                            self.cb.decoded_events_count += len(decoded)
+                            for ev in decoded:
+                                yield ev
             except asyncio.TimeoutError:
                 # Trigger circuit breaker check naturally if silent >1.5s
                 continue

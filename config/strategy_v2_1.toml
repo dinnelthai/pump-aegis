@@ -1,9 +1,9 @@
 # ==============================================================================
-# Pump-Aegis v2.1 Locked Strategy Specification (Hot-Reload Supported)
-# Zero-Overfitting Parameters Verified on 17,068 Modeling + 3,992 Blind-Test Tokens
+# Pump-Aegis v2.2 Locked Strategy Specification (Hot-Reload Supported)
+# Calibrated Across 47,107 Pure Pump.fun Tokens (17,068 Modeling + 3,992 OOS + 26,047 60-Day)
 # ==============================================================================
 
-schema_version = "2.1.0"
+schema_version = "2.2.0"
 
 [protocol]
 pumpfun_program_id = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
@@ -26,6 +26,7 @@ max_single_swap_sol = 120.0
 max_inner_single_tick_jump_ratio = 20.0
 migration_min_tokens_ui = 50_000_000.0
 spl_stealth_transfer_min_tokens_ui = 1_000_000.0
+reject_mayhem_coins = true
 
 [runtime]
 heartbeat_circuit_breaker_ms = 1500
@@ -34,7 +35,11 @@ master5_refresh_interval_sec = 600
 master1_refresh_interval_sec = 1800
 global_public_bot_min_tokens = 120
 bot_enabled_structures = ["S1", "S2"]
-human_enabled_structures = ["S2", "S3"]
+human_enabled_structures = ["S2", "S1"]
+human_s1_branches = ["S1_B_CLEAN_WASHOUT"]
+grad_watch_enabled = true
+grad_watch_curve_min = 92.0
+grad_watch_curve_max = 96.0
 max_entries_per_mint = 1
 
 [gates]
@@ -100,14 +105,24 @@ min_u10s_buyers = 9
 min_net10s_sol = 3.0
 require_above_vwap = true
 near_peak_curve_ratio = 0.98
+# Branch B (v2.2 OOS #1 Alpha): Above-VWAP Consolidation Re-Ignition (15-60s post-peak, zero insider sell)
+branch_b_enabled = true
+branch_b_min_vwap_ratio = 1.02
+branch_b_min_sec_since_peak = 15
+branch_b_max_sec_since_peak = 60
+branch_b_min_u10s_buyers = 7
+branch_b_min_net10s_sol = 2.5
+branch_b_require_zero_insider_sell = true
 
 [structures.S3]
 enabled = true
 min_valid_swaps = 5
 curve_pct_min = 76.0
 curve_pct_max = 90.0
-max_elapsed_sec = 180
-min_buyer_dispersion = 0.45
+max_elapsed_sec = 120
+min_buyer_dispersion = 0.55
+max_s01_unexited_pct = 12.0
+min_live_purity_score = 65.0
 min_u10s_buyers = 8
 min_net10s_sol = 6.0
 require_above_vwap = true
@@ -125,8 +140,9 @@ healthy_RuleB_min_turnover = 0.60
 healthy_RuleB_min_purity = 75.0
 healthy_inner_sell_fraction = 0.60
 healthy_outer_keep_fraction = 0.40
+# v2.2 Uncapped Outer Moonbag: >=1.50x activates uncapped trailing stop (22% peak pullback), never hard-caps 20x runners
 outer_tp_multiple = 1.50
-outer_peak_drawdown_pct = 0.20
+outer_peak_drawdown_pct = 0.22
 outer_open_stop_drawdown_pct = 0.25
 timestop_min_gain_pct = 0.10
 emergency_retry_slot_timeout = 2

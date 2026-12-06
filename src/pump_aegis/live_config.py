@@ -101,9 +101,9 @@ class StreamCfg:
 class SenderSettings:
     tip_accounts: Tuple[str, ...] = DEFAULT_JITO_TIP_ACCOUNTS
     helius_tip_accounts: Tuple[str, ...] = DEFAULT_HELIUS_TIP_ACCOUNTS
-    buy_tip_lamports: int = 1_000_000
-    sell_tip_lamports: int = 1_000_000
-    urgent_tip_multiplier: float = 2.0
+    buy_tip_lamports: int = 100_000
+    sell_tip_lamports: int = 100_000
+    urgent_tip_multiplier: float = 5.0
     max_tip_bps_of_order: int = 0
     rebroadcast_interval_ms: int = 400
     buy_confirm_timeout_sec: float = 2.0
@@ -122,7 +122,7 @@ class ExecutionCfg:
     default_total_fee_bps: int = 125
     max_allowed_fee_bps: int = 250
     reject_cashback_coins: bool = True
-    reject_mayhem_coins: bool = False
+    reject_mayhem_coins: bool = True
     unwrap_wsol_after_amm_sell: bool = True
     allow_gpa_pool_fallback: bool = False
     moonbag_poll_sec: float = 2.0
@@ -133,7 +133,7 @@ class ExecutionCfg:
 @dataclass
 class RiskCfg:
     order_sol: float = 0.1
-    structure_size_multipliers: Dict[str, float] = field(default_factory=lambda: {"S1": 1.0, "S2": 1.0, "S3": 0.6})
+    structure_size_multipliers: Dict[str, float] = field(default_factory=lambda: {"S1": 0.8, "S2": 1.2, "S3": 0.6})
     allowed_structures: Tuple[str, ...] = ("S1", "S2")
     canary_max_order_sol: float = 0.2
     max_order_sol: float = 1.0

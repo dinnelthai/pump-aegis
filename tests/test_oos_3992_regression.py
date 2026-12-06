@@ -43,15 +43,15 @@ def test_anti_leakage_redline_guard() -> None:
 
 
 def test_oos_sample_slice_causal_alignment() -> None:
-    """Fast CI regression (<0.5s): verifies exact S1=12, S3=2, L1/L1b blocks, and positive EV on OOS slice."""
+    """Fast CI regression (<0.5s): verifies exact S1=12, pure S3=1 (fake 63% insider sprint blocked), L1/L1b blocks, and positive EV."""
     engine = PumpAegisEngine(enforce_buy_slippage_guard=False)
     snap = engine.replay_parquet(SAMPLE_FIXTURE)
     sigs = snap["signals_by_structure"]
 
     assert set(sigs["S1"]) == EXPECTED_S1_MINT_SET
     assert len(sigs["S1"]) == 12
-    assert len(sigs["S3"]) == 2
-    assert "6HKKe3gRf7dhNxTbtfHrqp8T7JfWBXyCYYxVVkzcpump" in sigs["S3"]
+    assert sigs["S3"] == ["77VEe7CUCFpa34r3QWnTrWCcdSYAXQGbb8pZqN6Dpump"]
+    assert "6HKKe3gRf7dhNxTbtfHrqp8T7JfWBXyCYYxVVkzcpump" not in sigs["S3"]
 
     all_triggered = set(sigs["S1"]) | set(sigs["S2"]) | set(sigs["S3"])
     assert all_triggered.isdisjoint(MUST_BLOCK_BURNER_OR_FACTORY)
@@ -71,6 +71,7 @@ def test_full_3992_blind_test_causal_regression() -> None:
 
     assert set(sigs["S1"]) == EXPECTED_S1_MINT_SET
     assert len(sigs["S1"]) == 12
-    assert len(sigs["S3"]) == 2
+    assert sigs["S3"] == ["77VEe7CUCFpa34r3QWnTrWCcdSYAXQGbb8pZqN6Dpump"]
+    assert "6HKKe3gRf7dhNxTbtfHrqp8T7JfWBXyCYYxVVkzcpump" not in sigs["S3"]
     assert snap["shadow_trading"]["closed_trades"] == 12
     assert snap["shadow_trading"]["profit_factor"] > 4.0

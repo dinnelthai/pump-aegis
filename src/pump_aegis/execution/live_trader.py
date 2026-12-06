@@ -261,6 +261,8 @@ class LiveTrader:
                     return self._cancel_buy(pos, "BUY_CANCELLED_CURVE_COMPLETE")
                 if ecfg.reject_cashback_coins and meta.is_cashback:
                     return self._cancel_buy(pos, "BUY_CANCELLED_CASHBACK_COIN")
+                if ecfg.reject_mayhem_coins and meta.is_mayhem:
+                    return self._cancel_buy(pos, "BUY_CANCELLED_MAYHEM_COIN")
             pos.token_program = token_program
             fee_bps = self._fee_bps(mint)
             if ecfg.max_allowed_fee_bps > 0 and fee_bps > ecfg.max_allowed_fee_bps:
@@ -524,11 +526,17 @@ class LiveTrader:
                     continue
                 self._amm_prices[mint] = price
                 if pos.pending_exit is None:
+                    prev_open, prev_peak = pos.outer_open_price, pos.outer_peak_price
                     fake = SimpleNamespace(
                         outer_last_price_sol_per_m=price,
                         outer_open_price_sol_per_m=pos.outer_open_price or price,
                     )
                     self.exit_machine.evaluate_tick(pos, fake, TickUpdateResult(is_outer_pool_swap=True), 0, now)  # type: ignore[arg-type]
+                    if pos.pending_exit is None and (
+                        pos.outer_open_price != prev_open or pos.outer_peak_price != prev_peak
+                    ):
+                        # Persist moonbag open anchor & 20x+ trailing peak high-water mark across restarts!
+                        self.store.upsert_position(pos)
             elif pos.pending_exit is None and pos.state == PositionLifecycleState.HOLDING_INNER:
                 in_engine = engine_pools is None or mint in engine_pools
                 hold_elapsed = (now - pos.fill_ts) if pos.fill_ts > 0 else 0
