@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.1.0",
+  "description": "Case-sensitive Vanity MEV Sandwich Bot Prefixes, System Burn/Fee Addresses, Official Migration Authorities, and Terminal Preset Gas Filters",
+  "vanity_mev_prefixes": [
+    "sssss",
+    "nnn",
+    "cash",
+    "BLACK",
+    "Brrrr",
+    "6666",
+    "8888",
+    "9999",
+    "haqq"
+  ],
+  "optional_extended_mev_prefixes": [
+    "osiRis"
+  ],
+  "known_migration_authorities": [
+    "9C4nRvhhVquCKATjDCx5FKvNS9PNgNqgyWy9AcoDjYv5",
+    "39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg"
+  ],
+  "ignored_burn_and_fee_receivers": [
+    "0x0",
+    "1nc1nerator11111111111111111111111111111111",
+    "8psNvWTrdNTiVRNzAgsou9kETXNJm2SXZyaKuJraVRtf"
+  ],
+  "default_terminal_gas_lamports": [
+    5000,
+    9000,
+    10000,
+    15000,
+    20000,
+    25000,
+    105000,
+    155000,
+    305000,
+    505000,
+    555000,
+    1005000,
+    3005000,
+    5005000
+  ],
+  "known_public_routers": []
+}

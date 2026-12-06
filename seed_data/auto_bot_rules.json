@@ -1,0 +1,182 @@
+{
+  "schema_version": "2.1.0",
+  "architecture": "Event-Driven Special Structures + 6-Gate Global Lethal Filter (with OOS Burner Bridge Unmasking)",
+  "latency_profile": "auto_1_2_slots (1-2 slots OR >= +3 trades realistic fill)",
+  "global_lethal_gates_v2": {
+    "evaluated_tokens": 7492,
+    "blocked_L1_serial_factory_dev": 4330,
+    "blocked_L1b_burner_empire_bridge": 450,
+    "unmasked_fresh_burner_devs_prior0": 226,
+    "blocked_L2_spl_wash_or_zerobuy_dump": 2699,
+    "blocked_L3_serial_rugger_cabal": 777,
+    "blocked_L4_bundle_mid_bleed_5_70pct": 958,
+    "blocked_L5_low_dispersion_wash": 3383
+  },
+  "playbook_01_early_absorption": {
+    "structure_name": "S1_Bundle_ZeroSell_Lock_Ride_And_FullStack_Clean_Washout",
+    "target_curve_pct": [
+      18.0,
+      65.0
+    ],
+    "optimal_params": {
+      "bundle_zero_sell_wait_sec": 10,
+      "min_u10s_unique_buyers": 8,
+      "clean_fullstack_offload_min": 0.85
+    },
+    "backtest_metrics_auto_1_2_slots": {
+      "trades": 75,
+      "win_rate": 0.52,
+      "grad_rate": 0.0933,
+      "mean_ev_pct": 5.894,
+      "median_ev_pct": 0.509,
+      "profit_factor": 1.795,
+      "sharpe": 0.2198
+    },
+    "shadow_metrics_manual_5_8_slots": {
+      "trades": 75,
+      "win_rate": 0.4533,
+      "grad_rate": 0.0933,
+      "mean_ev_pct": 4.082,
+      "median_ev_pct": -2.438,
+      "profit_factor": 1.431,
+      "sharpe": 0.1228
+    }
+  },
+  "playbook_02_final_sprint": {
+    "structure_name": "S2_AllCurve_Organic_MultiBuyer_Velocity_Surge",
+    "target_curve_pct": [
+      20.0,
+      88.0
+    ],
+    "optimal_params": {
+      "min_buyer_dispersion": 0.54,
+      "min_u10s_unique_buyers": 9,
+      "min_net10s_inflow_sol": 3.0
+    },
+    "backtest_metrics_auto_1_2_slots": {
+      "trades": 50,
+      "win_rate": 0.56,
+      "grad_rate": 0.12,
+      "mean_ev_pct": 5.558,
+      "median_ev_pct": 3.708,
+      "profit_factor": 1.636,
+      "sharpe": 0.1671
+    },
+    "shadow_metrics_manual_5_8_slots": {
+      "trades": 50,
+      "win_rate": 0.54,
+      "grad_rate": 0.12,
+      "mean_ev_pct": 3.342,
+      "median_ev_pct": 3.3,
+      "profit_factor": 1.385,
+      "sharpe": 0.1227
+    }
+  },
+  "playbook_03_graduation_bifurcation": {
+    "sprint_entry_zone_curve_pct": [
+      76.0,
+      90.0
+    ],
+    "sprint_optimal_params": {
+      "max_elapsed_sec": 180,
+      "min_u10s_unique_buyers": 8,
+      "min_net10s_inflow_sol": 6.0
+    },
+    "sprint_76_90_auto_1_2_slots": {
+      "trades": 16,
+      "win_rate": 0.5,
+      "grad_rate": 0.5,
+      "mean_ev_pct": 2.504,
+      "median_ev_pct": 1.487,
+      "profit_factor": 1.402,
+      "sharpe": 0.1268
+    },
+    "sprint_76_90_manual_5_8_slots": {
+      "trades": 16,
+      "win_rate": 0.5,
+      "grad_rate": 0.5,
+      "mean_ev_pct": 4.501,
+      "median_ev_pct": 0.679,
+      "profit_factor": 1.789,
+      "sharpe": 0.2213
+    },
+    "decision_zone_curve_pct": [
+      92.0,
+      96.0
+    ],
+    "danger_exit_rule": {
+      "cabal_unexited_supply_max_pct": 15.0,
+      "min_acceptable_purity_score": 50.0,
+      "block_spl_wash_dispersion": true,
+      "action": "SELL_100_PCT_AT_93_96_CURVE",
+      "flagged_tokens_count": 53,
+      "mean_front_run_protection_pct": 0.865
+    },
+    "healthy_partial_hold_rule": {
+      "early_float_turnover_min": 0.8,
+      "purity_score_min": 65.0,
+      "action": "SELL_60_PCT_PRINCIPAL_KEEP_40_PCT_FOR_OUTER_1_5_WAVE",
+      "outer_1_5_whitelist_count": 5,
+      "outer_verified_sample_count": 4,
+      "outer_1_5x_realized_hit_rate": 0.25,
+      "outer_median_peak_gain_pct": 23.61,
+      "outer_1_5_whitelist": [
+        {
+          "token_id": "3KoXQ9utKEH1VF74H31VKL5cdmxBopqFStjKNvyFpump",
+          "decision_curve_pct": 92.11,
+          "early_float_turnover": 0.949,
+          "live_purity_score": 76.52,
+          "cabal_hold_pct": 14.48,
+          "recommended_inner_sell_pct": 60,
+          "realized_outer_peak_gain_pct": null,
+          "hit_outer_1_5x": null
+        },
+        {
+          "token_id": "AXprSUbByX6KNqa647ugbyRoYnaKCYKJHtCYL1mwpump",
+          "decision_curve_pct": 93.31,
+          "early_float_turnover": 0.7,
+          "live_purity_score": 100.0,
+          "cabal_hold_pct": 0.0,
+          "recommended_inner_sell_pct": 60,
+          "realized_outer_peak_gain_pct": 32.94,
+          "hit_outer_1_5x": 0
+        },
+        {
+          "token_id": "C8Pur3yPcoTej5zFbdV7N7aykHcBviPA2B8ecZVpump",
+          "decision_curve_pct": 94.92,
+          "early_float_turnover": 0.7,
+          "live_purity_score": 98.88,
+          "cabal_hold_pct": 0.0,
+          "recommended_inner_sell_pct": 60,
+          "realized_outer_peak_gain_pct": 73.9,
+          "hit_outer_1_5x": 1
+        },
+        {
+          "token_id": "Fz9yqAjcQCszJMdiit8V9dMgaRod8R8KHaadeUXKpump",
+          "decision_curve_pct": 92.92,
+          "early_float_turnover": 0.85,
+          "live_purity_score": 72.34,
+          "cabal_hold_pct": 30.22,
+          "recommended_inner_sell_pct": 60,
+          "realized_outer_peak_gain_pct": 14.28,
+          "hit_outer_1_5x": 0
+        },
+        {
+          "token_id": "HKMd1W7uUqaxmPPde9RWi9gGtvR4vJAYWKt3V3iCpump",
+          "decision_curve_pct": 92.79,
+          "early_float_turnover": 0.7,
+          "live_purity_score": 100.0,
+          "cabal_hold_pct": 0.0,
+          "recommended_inner_sell_pct": 60,
+          "realized_outer_peak_gain_pct": 4.99,
+          "hit_outer_1_5x": 0
+        }
+      ]
+    }
+  },
+  "grid_counts": {
+    "playbook_01_combinations": 18,
+    "playbook_02_combinations": 27,
+    "evaluated_tokens": 7492
+  }
+}

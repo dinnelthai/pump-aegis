@@ -1,0 +1,6070 @@
+{
+  "schema_version": "2.1.0",
+  "description": "Real-time O(1) Burner-Dev & Bridge-Wallet Lookup Table. Unmasks fresh 1-time burner dev_wallets (prior_launches == 0) in Slot 0-2 via exclusive private bundler bridges and SPL white-wallet dumpers.",
+  "realtime_detection_protocol": {
+    "step_1_slot0_2_bridge_scan": "On genesis + Slot 0..2 swaps/transfers, look up dev_wallet, every non-MEV Slot 0..2 buyer (>=0.15 SOL), and every SPL transfer receiver in `wallet_lookup` -> [syndicate_id, role, tag].",
+    "step_2_blacklist_instant_block": "If tag == 'BLACKLIST_BURNER_RUG_EMPIRE', abort entry immediately (0ms). These syndicates rotate fresh burner devs to harvest inner pools with <=3.5% graduation rate.",
+    "step_3_selective_mm_grad_vs_rug_filter": "If tag == 'CONDITIONAL_WHITELIST_MM_SYNDICATE' (e.g. SYN_0001 26.5% grad / SYN_0004 72.7% grad), NEVER blind-buy Slot 0! Even elite MM syndicates decide dynamically in the first 30s whether external FOMO hits ~30+ SOL (Real Graduation Mode) vs <20 SOL (Harvest Mode). Enter ONLY when 10s organic net inflow surges above live VWAP with high buyer dispersion, and attach 0ms front-run exit on insider dump decay."
+  },
+  "summary": {
+    "total_syndicates": 46,
+    "indexed_wallets": 968,
+    "blacklist_syndicates": 32,
+    "conditional_mm_syndicates": 4,
+    "graylist_syndicates": 10,
+    "blacklist_bridge_wallets": 401,
+    "conditional_mm_bridge_wallets": 25,
+    "total_syndicate_launches": 1146,
+    "total_syndicate_graduations": 38,
+    "total_syndicate_insider_net_sol": 3154.56
+  },
+  "top_syndicates": [
+    {
+      "syndicate_id": "SYN_0001",
+      "syndicate_tag": "CONDITIONAL_WHITELIST_MM_SYNDICATE",
+      "action_policy": "FOLLOW_ONLY_IF_ZERO_SELL_15S_AND_NO_SPL_ELSE_ABORT",
+      "burner_dev_wallets_count": 31,
+      "bundler_bridge_wallets_count": 5,
+      "spl_dumper_bridge_wallets_count": 1,
+      "total_launches": 34,
+      "graduated_count": 9,
+      "grad_rate": 0.2647,
+      "insider_win_rate": 0.6176,
+      "total_insider_net_sol": 498.74,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 47.86,
+        "rug_med_s01_lock_pct": 43.07,
+        "grad_med_first_sell_sec": 3.0,
+        "rug_med_first_sell_sec": 4.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.04,
+        "grad_spl_dispersion_rate": 1.0,
+        "rug_spl_dispersion_rate": 0.44,
+        "grad_med_peak_net10_sol_30s": 29.44,
+        "rug_med_peak_net10_sol_30s": 20.85
+      },
+      "top_bridge_wallets": [
+        "HxgAfVixgqvVojTuLTizFC9jkpdBCK7djZxKSG5Aj4Tn",
+        "4ZBCgcD3JjujDtMdeeEynb2VGm7Ma9qqJYkLASjBfh1F",
+        "Brim3sBMDCVamJMjW7qpcbifr8yMGK3qdWjx6Uo8EpCD",
+        "ApThYthPTxDeDGPZViioHfJcGi3cux8jw6wUSLrmvFF9",
+        "8pauXng7ppipmUykB89f9rSTAewd9usZPvzVfnZ6Xjkm",
+        "GvA6G8ZdLkxG88P8MRJ3Gqy5wveFVgtzcDzS84k2a5L5"
+      ],
+      "sample_burner_devs": [
+        "2Ak1DDCaPxeoc8wQAwgxEvTzg8aaUj1HxmsuSiiyi3HQ",
+        "2evvrFnrMuRYH4TS7FRHB8g2AoW5RxFg5MTYoB5apgw7",
+        "3uDs64zdELxEsrMynkHPya9rGStPzWWMspi3LPQEg1YJ",
+        "4FutHCaRQhAHPPAtBg5T9YShTnuBz95TewPqYXuVBx64",
+        "5SW48zZ8GotZvjeL5UFPpYCgXqunFh3wBv5WH15mGF14"
+      ],
+      "sample_grad_tokens": [
+        "9Ggvcfk1WU4AssWB3C2HVJAxrZP36iK7NbTyW29Vpump",
+        "7upzJENDw6YrreBwvzUpmWXjYufhz4SNbM3Lqz6dpump",
+        "K1e876MMRnG5n4ST8yPufnXo4yonzndEYV1r8vFpump",
+        "XUqBWcLckZukWLQE2eXdtR1LrYGer6KGnsNWC5gpump",
+        "29T8aRmX54PN7YrXqXXvvyDNaQpSHY4kQXKpQVygpump"
+      ],
+      "sample_rug_tokens": [
+        "5R1yERq6ZuMBF7w9e3B8vk6ub6MqkMEKgeibzQWDpump",
+        "EDqmrzL9URaaXY1z1PyJhEJNVPZmM993y4dLWAqspump",
+        "AfZ4UopQXSRZZiM2uA2dNvUJbudD9gDrbZtHkuJKpump",
+        "9XBLAtPG99uvydx5ZKwQxCeFvQ1EAiqsTUV1q38Cpump",
+        "CGYvMdvBosCBJardwKXQh7LbFN1XRpN6xXvkpePdpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0002",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 48,
+      "bundler_bridge_wallets_count": 13,
+      "spl_dumper_bridge_wallets_count": 2,
+      "total_launches": 134,
+      "graduated_count": 3,
+      "grad_rate": 0.0224,
+      "insider_win_rate": 0.6493,
+      "total_insider_net_sol": 491.07,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 38.81,
+        "rug_med_s01_lock_pct": 26.77,
+        "grad_med_first_sell_sec": 3.0,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0534,
+        "grad_spl_dispersion_rate": 0.3333,
+        "rug_spl_dispersion_rate": 0.3511,
+        "grad_med_peak_net10_sol_30s": 59.36,
+        "rug_med_peak_net10_sol_30s": 16.34
+      },
+      "top_bridge_wallets": [
+        "6Kj5ChEZnyNjgATjjSvp8AveJRa9Nerjir2c4Nh2RVRp",
+        "dKMjeGJ4Mk9S3hxdfTThvZ7exks2xMwWqSM5NvN2CTK",
+        "2xpKp8uhEuHdZU7iwMGzD1z4csMh4sMdsSQ3x1xk2xMb",
+        "3yrJE1A8dgSuy5NLimG5GSYxA6wMkvnAYLD9Y4xR2fjJ",
+        "8oYb6AfWNcpRnmCnMF6ihighkYhjC8hQugWnPoo28geP",
+        "CWNAJ1ZTPxWpKH3CTGpZPAtFpTzsVuuXabCw16RbaVjp",
+        "7fCDZFUL34rvJZHz7zmXwNs7VqXfn8ju9B41Pokt3HG8",
+        "2ZYmnSQysTaupebTWZA3xpdbT3ZdKUKmKETESMFmfAZQ"
+      ],
+      "sample_burner_devs": [
+        "29yFzeBZgxf5zqrAkKXwgZtQehRf4pL8WbV2nRJikbw8",
+        "32HvZxYEgrE6JNier74ggCj3nPJvtSE6ayivdF8hiZBt",
+        "3R5fNHaYuyrMEk5ii2uCPGT5MvsjwW3h7FzE7XPu5mt2",
+        "3Y1MAmHM26oGmn9X3XrJ6jsXhccz58m3wWEkm8f6ieVt",
+        "3fKF8cbyWKU56fpFkrQ1E6zJoAh4mqArdsPoUE6ycTKL"
+      ],
+      "sample_grad_tokens": [
+        "8XVXZUtbShVJ5FgnhGu78UyUjA4fj3FJGVZBGftMpump",
+        "CiScK8hswvNqcJEZUpNAxRCqYQWH8g7tLDGT9Yb4pump",
+        "D1DrWsR5dBkYR4jd5BKFv3crsM7hcwWKDmCr6x3bpump"
+      ],
+      "sample_rug_tokens": [
+        "2tKg7X8Kjx5yNYCzohrfozpgRt1mRutnWbybZDhSpump",
+        "2taRuqrY3wQFQ2WK4wbUQtXcNbiiePNo44nTcBrNpump",
+        "5Do4xxoYmMyNE7QYte5GvS9HaQjoH5xoWxidk541pump",
+        "6HqZq4K564uC3VqqhMZaHvH8TzeEX45kqMrL6WTfpump",
+        "6Q91FCnQ5dfAfDNYqrm8ZrWpo1QyQX8awKGP4Vfdpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0003",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 26,
+      "bundler_bridge_wallets_count": 16,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 188,
+      "graduated_count": 3,
+      "grad_rate": 0.016,
+      "insider_win_rate": 0.3883,
+      "total_insider_net_sol": 347.94,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 34.14,
+        "rug_med_s01_lock_pct": 17.23,
+        "grad_med_first_sell_sec": 1.0,
+        "rug_med_first_sell_sec": 2.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.2054,
+        "grad_spl_dispersion_rate": 0.3333,
+        "rug_spl_dispersion_rate": 0.1297,
+        "grad_med_peak_net10_sol_30s": 41.0,
+        "rug_med_peak_net10_sol_30s": 7.82
+      },
+      "top_bridge_wallets": [
+        "7HTqzx1nTbix7wxU2Mjj3sDMDQRsY1hXupv6VH1rHFA4",
+        "AHwJSnFNUiAU9FfT5ewW2osqMo938WtL7KhfsJyfpaN2",
+        "EuWF1GmEM1SAUvGRAMo5dKdyCiodAoHFoXvJhrf47eTW",
+        "67LwNGrukVFFcA1XZQ9U8ddZGCBuPvPHgMxw81AeRtQ7",
+        "G9sQPg9Eimkwe72w1xH1tPUc9RFNuK6Ufw5AyWy6j7ob",
+        "68GAqvD9NNBsjR61Cp9pkZsNyMVcdwpmS2tJLxQzepQM",
+        "2TpfprmsaDKxxxWV62FS1EkqfYUYkJigvtCP2YrcH2ZP",
+        "BUKwUAETkTGKtRrPqDDX9HvXtqy4wbTk5w9aex2kD6nh"
+      ],
+      "sample_burner_devs": [
+        "2Bonf26MDnpJPwJkocnQLfHWjdeStLD5iCtV3yC7Q6z4",
+        "2CMMjKtY1oXKdBU5WTRXkDXCe91dAWoSb1ForTBiddVq",
+        "2SXoT7htCK9uX47a8CD2218o4xapovuaNWc1Sq9CMRTC",
+        "4W3fiTa3Rai2dh5USiXA71EymrPCeLxVmSeXeU8his5C",
+        "4gRU3CoHgYyCJEZrQeTcyJr39mYTQ5K5Nt8tWYfhSdkK"
+      ],
+      "sample_grad_tokens": [
+        "5GFScHHcTCHHAxymnDuX5ZkfjTFWNEWZUBYyqYwnpump",
+        "3KoXQ9utKEH1VF74H31VKL5cdmxBopqFStjKNvyFpump",
+        "Cz2bE734NYQcb867bEXWdaX7L2QRmWSo1MEeeZYfpump"
+      ],
+      "sample_rug_tokens": [
+        "2L86ujFazyFgugDaFcpB3J4JpAxUNCdNua4DJmUcpump",
+        "2NftGRJqLhyKyoruSYFbt7CaiSam2WTLkzffDXGtpump",
+        "3Zv9h2qUrZkN2aK68TLjsPmaDM2EnnxXNw5VgMQRpump",
+        "3mN8jvmvym4GsC5VhRxwMyQaTjpT8aeGK144LptJpump",
+        "4woT79x9BKfWsSogpowNqY3WTgAbJPffZxSSMejYpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0004",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 6,
+      "bundler_bridge_wallets_count": 17,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 6,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 329.21,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 41.62,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 31.67
+      },
+      "top_bridge_wallets": [
+        "4nbySnFA7Uj3zjmLBQ4Z7hPySf93zNm7xWBbwNmTSuwV",
+        "AP3eEUXjxtULobLYALacSHDHgmP5MDm7B3GEkJZsJrGb",
+        "BRFEbiqCzej2HiqNbRqUEfKnqAw4KUsGviwmPKfis5mo",
+        "2UCDMNXRr1w3hysDGZEjKtgHbSALRdgyjPJNEc785rBR",
+        "49hqCRnBpX8LAU2qD2RTtiMecE4eXmHXhkUMAyE9AoTA",
+        "D7DA3ff1ut3boXPkKJvQWrPxUTTcr8ay6KWvRaFePvQH",
+        "86Napv7Noe22d2vG2ZbaVtH2kw6fqfhqGj5Dv5J2Kk6e",
+        "3dPbSaF3PjJwbXHpwTAZqiuFCv7GNDHR8fCaBgvjXDYU"
+      ],
+      "sample_burner_devs": [
+        "84UdRWPD1Q95ye6BnRePfdD1cUSBdQK4GAnaQXmEU9wE",
+        "A3annsgtzUJjpwNvc9mHMJTdZyFGJLqVCXAw1QJod3Ju",
+        "CvCeHsXZAhtPa1ZWy3ba7dNducUhML1NzhJTbCTN81Dz",
+        "DkN5h344k65XSpF9Fjs3n99Vcy4HAqyiCgzypeCgTc72",
+        "F5MLrz6HkZiQv2ZKdDe9HAzw7P9HyWGraGyC3cEWMrkx"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "4ChCprcVYdQSSbewJrGS1j9KiYik2GTyiXV85yBbpump",
+        "HiNHzh2DcJoQfwzbC7HKscrsazhFKH37oaacNJpNpump",
+        "FLM1iHqabYmxdHRMxMnUpaGRUaYWo2RFC4afrJ27pump",
+        "AH72zJUy3T6s4t4hMG1gCJG5d5DQG9sAiKaec9Ukpump",
+        "GoTHyyNkyNEMju4uPNbT2KRiTw71aXw9Mx6GpBCHpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0005",
+      "syndicate_tag": "CONDITIONAL_WHITELIST_MM_SYNDICATE",
+      "action_policy": "FOLLOW_ONLY_IF_ZERO_SELL_15S_AND_NO_SPL_ELSE_ABORT",
+      "burner_dev_wallets_count": 11,
+      "bundler_bridge_wallets_count": 3,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 11,
+      "graduated_count": 8,
+      "grad_rate": 0.7273,
+      "insider_win_rate": 0.6364,
+      "total_insider_net_sol": 257.61,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 42.94,
+        "rug_med_s01_lock_pct": 42.94,
+        "grad_med_first_sell_sec": 4.5,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.75,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 37.96,
+        "rug_med_peak_net10_sol_30s": 32.22
+      },
+      "top_bridge_wallets": [
+        "dDRTj2dBgkb2CGCAZdVuvN99ipnmcsSFHVsRt2SRbQw",
+        "BahY75qUoBtx2Z9ksXaD1udFLso5M6erQPQgKFHVwfVL",
+        "9tLU7zUJ2bu2S1MBN3zdNSgaXq6PCmLwnnYqPgcPZEmU"
+      ],
+      "sample_burner_devs": [
+        "6TrJfNKiXumxmydYuxn7tbGFMjGoYJ62DC85sDFQFVk1",
+        "6efB2GxiZ2qhPpzuiefXB9DGYz6CtpQBaibzXfjaiKne",
+        "6x3wpXEPZNHcuaSrZc8FSkWzA1a6jTzcEhNLAEu1X7ZQ",
+        "7A9bM1b1Cyj677edJLfbEnUrpWV6LBXm4vTuowTpDLXH",
+        "7BcEMm1GWqz8it52NJutbXxWCTYCt6A7MAw4evdchePW"
+      ],
+      "sample_grad_tokens": [
+        "1FFXQPHrV1pryoJCCJksNcptRVDJAccdrKEzs7Apump",
+        "14emM6hd3ufwU717hNcxq4AFTY1yjSNZ5aukEruapump",
+        "BbSvse8v2QD5L1FA4hwNjzUuzR35f88cn182q6H6pump",
+        "8nbWeJz3fHyqCn4rwaybxKB7jy9bXpA4MkaGFBHXpump",
+        "TTAwQ4vHTF3MmTSJkVESSKr3xaQjaHGpN3dNT8Apump"
+      ],
+      "sample_rug_tokens": [
+        "2nYPYnDgzrm4dQP7DGvfiuVpRK2Hwq7vheiYj96vpump",
+        "78hQkicL5WQhv8KfTmrQJWxtZbozWDJqGhNsSeccpump",
+        "73RgbDiKsrjcRUidmwPL1xuhBaGjDzCKVpR1pfnrpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0006",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 3,
+      "bundler_bridge_wallets_count": 2,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 3,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 180.86,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 47.13,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 36.8
+      },
+      "top_bridge_wallets": [
+        "CGTvuJsLu5gNXa8GUVHrSJe7La5RFLNTzFu133eDGWkv",
+        "4MSb182ubLL6KQ91G9kmofhQ8BqQemAW5XSE7r1fpkh5"
+      ],
+      "sample_burner_devs": [
+        "CW5JYCNb5i9EvcoUrHJHAzJGvqrLaZUSBGFgz9evpBSr",
+        "FUua9V9o2aTyJowEmutVm9LUdS9QJ21KzX16bVboexUV",
+        "FcomdsCK3CQVQ4sPht3Kyzo18LF5y9DJq9EGnk4cqonV"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "9tRQv914yenkkS3xBvf8aTJYimrypcN9A27P2QrCpump",
+        "3hYvUNDeqqwzUA9V9foVhLTPYQWJwhuiPrnkCEmApump",
+        "E8HvZsgMpbiZQSd2XySXfLwn8osNe2N5PQMmURYkpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0007",
+      "syndicate_tag": "GRAYLIST_ROTATION_CLUSTER",
+      "action_policy": "CAUTION_REQUIRE_CLEAN_WASHOUT_GE_80PCT",
+      "burner_dev_wallets_count": 28,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 5,
+      "total_launches": 42,
+      "graduated_count": 2,
+      "grad_rate": 0.0476,
+      "insider_win_rate": 0.7143,
+      "total_insider_net_sol": 147.46,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 28.22,
+        "rug_med_s01_lock_pct": 21.26,
+        "grad_med_first_sell_sec": 1.0,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.075,
+        "grad_spl_dispersion_rate": 1.0,
+        "rug_spl_dispersion_rate": 0.475,
+        "grad_med_peak_net10_sol_30s": 18.92,
+        "rug_med_peak_net10_sol_30s": 14.41
+      },
+      "top_bridge_wallets": [
+        "6YPeUNVaWRuifjBRMGf97eMvF4T5WjKr9AZiNQbxcywT",
+        "2EsRiaPazhbDCEsx8pztTfRPSkVG4TU8UpmGSYrWAnHJ",
+        "F9isBeUUCMCQfpj9MgK8qkd6XV1fp2oVQ7TyefvLbwfg",
+        "3SiQo8MJMzXaZcJexMivmk5CRgrNxDUh4bDbgb3wFAmW",
+        "EL6QR6qrEs3XTgaoqpmAcE5cWzQRLSPutTEnr3AsLzgT",
+        "99CP2ZAwUAhQXKnXhQoU8CqnzJYGZSQ6HGXDum2Tzv41",
+        "A8qAUskkwhRzLvYtAbApzu742BUQPKuo5VRjx4owqAec",
+        "BXB7FF4m5x74ZoUvVHfPJnVBbqWHpMEU1WNUZAL9W8PL"
+      ],
+      "sample_burner_devs": [
+        "26kZ9rg8Y5pd4j1tdT4cbT8BQRu5uDbXkaVs3L5QasHy",
+        "2McpFbHbw8vpRWWnYx9sn15YkxWL88gT7p9Sn5D4fqHz",
+        "3iJUEBP9LsbncjqAZnKKzsRXEtgz93t4k7VieXQmBz3v",
+        "3p2458ekGpicxPTAduGwa9JMvugTWDtpvodcTnufmaAE",
+        "4QwJ4AXMtSjnCwgM9kiDpsGtXmjEd3hAVRkDg3o3bDQs"
+      ],
+      "sample_grad_tokens": [
+        "3RA2PRP9D8QRPyTfmLaTLKsCK5s1gdJkieScV4fbpump",
+        "AMrnxux9o79JsXgq3fYayweCznWucJ7q16Bk7wFzpump"
+      ],
+      "sample_rug_tokens": [
+        "nxzJtFPE7LosaH53B1RsZLXUxaLqERJAgTrGV68pump",
+        "88Rfb1W9Xkypp9i4Z9fvwYCimUkXmgAM4a6BNfvNpump",
+        "DWnP4trimGmdzCtxqKrajhNXZ3hzEZTVNrqJRkkgpump",
+        "FBWyrr2S3ieRHGJgxwvL4vHQLAkdDaaXf519fKLBpump",
+        "Fjhn3PW736EUvfEMVNUEWyzTYTtS6CRJCUuLXZN1pump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0008",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 12,
+      "bundler_bridge_wallets_count": 5,
+      "spl_dumper_bridge_wallets_count": 3,
+      "total_launches": 37,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.6757,
+      "total_insider_net_sol": 96.94,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 9.0,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.2432,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.3784,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 9.61
+      },
+      "top_bridge_wallets": [
+        "3aSQPKFKsjPYK175yPqzGVkriaB3zW5Ah1UCntp339pU",
+        "AkNTSDoJgMqwR4CFCgdHcWztZTTQ2jTC1mPaveu9HALQ",
+        "9pzxJMzDHgUuJmgs5Qnwuju5nRTd3MjSBjyuZry7dkdi",
+        "J7CzrLoRvXc4kzTrQ6pkQhC4tTrFLXwrVVoc8Y92VWPo",
+        "6SHf2w549aAF6oqtGyQpHoSeDodTfanzKa1yH4AhXSsX",
+        "DBEP9cQZcoxPrhGp7eUAT56DYSe71wTY3uz81yzdo8mZ",
+        "GunE1qjtnATwbLJ7bBBddB39ZdpiMtDULrEXavyHDYfL",
+        "Gbm7nSTqCdZHUVruFW8D7bwReeFHJpjRaAHJ9GA5cPQY"
+      ],
+      "sample_burner_devs": [
+        "28MJrJr2Pu2GPicLj8631nApwzXUAh9vkx2J6VgLPz3y",
+        "7ZAv8MpN4ZucotcpSbj3xmLBwryx4UYJWkygmNUYx5qm",
+        "AGqjivJr1dSv73TVUvdtqAwogzmThzvYMVXjGWg2FYLm",
+        "B32QbbdDAyhvUQzjcaM5j6ZVKwjCxAwGH5Xgvb9SJqnC",
+        "B6QvkTWSqJZv5tK4AxFnJRy54Skrk4S1VH4QG2qqs66N"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "E9XnBjuRdWoXVyDqvmBSD7rKq8edAdkK4WxPRec3pump",
+        "891Hy7t2DTUftbDKwkgjhYRX54Uv3qdF6eAPXRtspump",
+        "MaYomE62ATNMcUwDJiQLifaCTmdZ8dcBTkzPmuQpump",
+        "4kntHEcgBBNrZ3x4zvCVwPFrybZv7KDZp34bBfPVpump",
+        "5y64TqLy72Ne7MAbSDSbwXVU9oMniKrbSRbsGQStpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0009",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 22,
+      "bundler_bridge_wallets_count": 5,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 69,
+      "graduated_count": 1,
+      "grad_rate": 0.0145,
+      "insider_win_rate": 0.5507,
+      "total_insider_net_sol": 79.81,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 15.83,
+        "rug_med_s01_lock_pct": 12.27,
+        "grad_med_first_sell_sec": 10.0,
+        "rug_med_first_sell_sec": 9.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.1765,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.1029,
+        "grad_med_peak_net10_sol_30s": 29.96,
+        "rug_med_peak_net10_sol_30s": 4.91
+      },
+      "top_bridge_wallets": [
+        "SQYHsrN3asNBdV2M8xnqhySbK6nSLerZgdRaEY3c4tR",
+        "FiFawHqxeTVBhv6YbqbLwDVuvokRpPUM1bNwAyxhGc6W",
+        "CwwqHyuy3PGAQ5TAXvqm7iun3R5f2MBvCkAyy9WXfiNH",
+        "282P6AicVL4ZVE7Wy4MXCT7ePJexhYsaShQ7fmWZWce3",
+        "FxH7vkDS79Ce3LkGNmMJ1jEssKbBirzL9iWTpof7L71s"
+      ],
+      "sample_burner_devs": [
+        "3H4GRCwM7Vuqbss84JDENECskVMzHx8LMNbwDh9j2PWJ",
+        "4SWGDB3NBWLEZkn3GJEGm9m7VLki8veZsRqVctnLYprd",
+        "6aoG8GtiScsisQC7unezAvzxAEbokvDb84has4nzKBM9",
+        "7WbmUTatKNV1VxDWDTQxseLwpRJfoSdiEgwUgpybTNRp",
+        "8deJ9xeUvXSJwicYptA9mHsU2rN2pDx37KWzkDkEXhU6"
+      ],
+      "sample_grad_tokens": [
+        "Fz9yqAjcQCszJMdiit8V9dMgaRod8R8KHaadeUXKpump"
+      ],
+      "sample_rug_tokens": [
+        "8i3iFXQCzqENXMCHuzjZpVeENigDSReB8ySovENcpump",
+        "9p6dafejbYVE14haUqQVHirZEpfHEo7MwXXM8eDZpump",
+        "CuBxJAmPHscRgRqTD2HmVxxUHLhrwCCiJ5wRB5ydpump",
+        "FVRdg6RTtRfGXNZMWoT2yNaTzMJyLoqqnTgcneijpump",
+        "G5Fq3ZAJqUiYePs5UZurNJ4Ahi3ogdBHeQmxUWSGpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0010",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 25,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 1,
+      "total_launches": 50,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.7,
+      "total_insider_net_sol": 77.95,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 12.19,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.22,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.36,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 5.87
+      },
+      "top_bridge_wallets": [
+        "TAB16RxXmazWzCTpJbnKiREWUybdEoskuyidaV291u3",
+        "J1hr1wpBVEAFuwjbR3TPAHFidi5u6qbiA8EUmAD6iWg2",
+        "5urYEgNJxMtiDweropFJR7wCs94AM3fg94qAM5KP4yva",
+        "3ZxbA4hVtrgfQzaLbh6oGJFpuozEeuTQzUyfrGgY6A5M",
+        "5xLpFzjYQqKoMuLYfDkV9nNHSVLNtAXUr98soA9yGjTF",
+        "3nknujWiBjkRPEpDd9ssoJ6YePL1WWLEZucwA4cHQmGB",
+        "C6e1qALSEHm2S2PzDwxvBQLupwssagtVKt4Biw7mLB1K",
+        "79U8GwLhPXcnuUpBVeZ1rSEfVoota888W3qJik48BxoD"
+      ],
+      "sample_burner_devs": [
+        "2DWJC9D3uchBaNaa44mX59k4Cb7V643W64mYRoc4PHeS",
+        "44Pg6ddrVAwBJ3yPq5FpXBtGw8SE5MJqJhUvmPayCvbc",
+        "45e2NBuoojo95fz1w78i73ZWjZ4iE29oqkEaqCkYaXoT",
+        "5kTfix6dceRuznzExRBjZoxUxwfNb6ShpwFE8qcN5VuJ",
+        "5pUgxQGgX36GyV5BdsBNRAw9JxJ6Br4UVddJmJ3sumhc"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "2FK761aomvFuihDgKK8JJPsvoavnDN8NPmozvFRUpump",
+        "4cidmsg9he1dpdtJ6Z9yaV8qBUsjvyWEMN9EXG4vpump",
+        "7NWkAs8kJfvX6C2uvthkh7jTqyKeqmdaNCqM2ASBpump",
+        "9Mvdivg5Pn2SKG7ZBG7EMt2dTrSVcytKBxSJAJkqpump",
+        "3Mvm54v52VMPr3cS2JykPSaoXQeHvW4NuxDsAQuJpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0011",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 2,
+      "bundler_bridge_wallets_count": 1,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 2,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 74.23,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 43.13,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 4.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 23.64
+      },
+      "top_bridge_wallets": [
+        "AC7hF6xGhoCMnGWEqLN3g8SvV3xCuKMNXHpxpvW8UBqF"
+      ],
+      "sample_burner_devs": [
+        "9r7FcyfVvEW4UevYhXUKRBWDhHPyBYUAUQ8Nr9Lozod6",
+        "GpypmHdbRjqnRPvYc2Y4Wrf7zZYziWpbfK4Y3LsN41Vm"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "7v7hC8v4kQUJ2fL15suPGVNtdy1esdrYV6fK4yttpump",
+        "H8gKheVHu4jB5TsYhCJ1EgcQWKzeZTtYNv5a9Fytpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0012",
+      "syndicate_tag": "GRAYLIST_ROTATION_CLUSTER",
+      "action_policy": "CAUTION_REQUIRE_CLEAN_WASHOUT_GE_80PCT",
+      "burner_dev_wallets_count": 12,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 12,
+      "graduated_count": 1,
+      "grad_rate": 0.0833,
+      "insider_win_rate": 0.5,
+      "total_insider_net_sol": 71.2,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 44.26,
+        "rug_med_s01_lock_pct": 44.26,
+        "grad_med_first_sell_sec": 157.0,
+        "rug_med_first_sell_sec": 29.0,
+        "grad_zero_sell_15s_rate": 1.0,
+        "rug_zero_sell_15s_rate": 0.5455,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.0909,
+        "grad_med_peak_net10_sol_30s": 22.39,
+        "rug_med_peak_net10_sol_30s": 22.34
+      },
+      "top_bridge_wallets": [
+        "3uyCyo8UweDPTBomstbCJ8pb3sbZumKy6Bn148W1PeBa",
+        "DAojgWj9EfbpjtPrfp8YQ9FUXiX1uKUApPyGLoWfQxS1",
+        "Bf3tvBJJziDjA5BtDKiuKShJkYhK3dT1VsNsMpceWj4r",
+        "6t21ivYzf4eUvCHcUUBkF8pjAFSDPdLtHjEbBsWyfZVS",
+        "HE7f4AA4uJbNitu9Y53A437Xf2JcruNUkTTsuVHGVmc",
+        "2DoKnzfDXJAkNfNknv5saZy4JvyQnRohd1s22ZYpznY4",
+        "AsmPF7y9UP8bHiVqXx6dXdGCTm2FT4uYQytRvWXTuD4c",
+        "39fRKHnJgXeoz9wfD3GeE77YxgNouucH61mwRksFSGqg"
+      ],
+      "sample_burner_devs": [
+        "6dEr1hybbQ2BsrHihR7ytfNDpaRcSNwRNejiDjjnRDNT",
+        "72mEeoy1Fazc15Duv3L1YXfd8LXD9Q1ayFubif4Davz3",
+        "9PyCJXsENf1QbJCopEMosM6VaaAz16PHBX8Acvxy7Tst",
+        "9b2zZ2jU4ChVkXvRqmTANMHwhKzLV52ckzMyxsrcVPJx",
+        "9poqrY8MeR3jrWnWevMfazrDewk1byzY22KnbxCYkbhP"
+      ],
+      "sample_grad_tokens": [
+        "4rD2gSybVKCdKayxjo2DWvDzVjtidw5CFSnbnSi9pump"
+      ],
+      "sample_rug_tokens": [
+        "L5tCHYUFMuj1ETUYnSHeM9PDBqdmYvwHLiaYd3fpump",
+        "G1nHuCFKqAgDpcGEUosM15yrr497CMByq2A5cHbLpump",
+        "GMpf9LqhJBrd7bhttKfLYvFEgWas3kPpViSuqYhcpump",
+        "AGhA3sUMLXm5ioBDSLSEXQyWJvxmrKRgnVreNixVpump",
+        "BMKZHPU6XSPN81dt5z9m8L6ufFkTEiU5Sn7Jh93Dpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0013",
+      "syndicate_tag": "GRAYLIST_ROTATION_CLUSTER",
+      "action_policy": "CAUTION_REQUIRE_CLEAN_WASHOUT_GE_80PCT",
+      "burner_dev_wallets_count": 4,
+      "bundler_bridge_wallets_count": 3,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 4,
+      "graduated_count": 1,
+      "grad_rate": 0.25,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 63.89,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 49.45,
+        "rug_med_s01_lock_pct": 47.42,
+        "grad_med_first_sell_sec": 3.0,
+        "rug_med_first_sell_sec": 4.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.3333,
+        "grad_med_peak_net10_sol_30s": 32.39,
+        "rug_med_peak_net10_sol_30s": 25.68
+      },
+      "top_bridge_wallets": [
+        "FBXwn5Xm5e1YyRyN1Qjmb2n9ae1zCn5mAf4j8TW9uJvK",
+        "HVERc89RVvKrMbdEoqPxriL15zGmbsprs1cMqyVK4air",
+        "1KMubwzskVmYgfFDZZNQiMvQdeExvp5dA44a1n1bdN1"
+      ],
+      "sample_burner_devs": [
+        "5yRzfUeqrjso6nxxjkcJJ84X8uDwyMTGfBRsvb3qDYos",
+        "6HPqxm9ieqqqB756AD4ovmzYUo2XBWN6orpUcwLkNU4U",
+        "Fk4YvTKwh9k7iii4DCELfiYzLnGHBQxCtoWEgJ25rRzp",
+        "juSvgFfCvZXiinJwCb8wxxtQhN1xP8vyd7v4Pgbv8uk"
+      ],
+      "sample_grad_tokens": [
+        "ATuWye4upRvNBUmF5KM9CpMGrNKTgVbcXq8FeFHupump"
+      ],
+      "sample_rug_tokens": [
+        "5e8wMFPRGpfYVE3xSJeEGJP1TzbY9k3DJvDE9T9wpump",
+        "AgoCBhKKjM4ttQvc8bWhQzcM7HUGK3XXQPTK8T9Apump",
+        "AatCnjs23fg24puoX9m69sWP5MD7QPhwcHjXTnaPpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0014",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 12,
+      "bundler_bridge_wallets_count": 0,
+      "spl_dumper_bridge_wallets_count": 195,
+      "total_launches": 12,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.5833,
+      "total_insider_net_sol": 63.38,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 47.39,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 6.5,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0833,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 31.36
+      },
+      "top_bridge_wallets": [
+        "7DsrYsLyms2Ljyd7vyQiXLNPv5ZVMuSFQdLnQf8bd9d2",
+        "ERRjNqdhcQZqcqb16CBqAEdkR7gh5Z5xhyoCxNh6M9Bx",
+        "FtNuGhbArMMCtdP5cSi7tRWfYjrrvjhLb9PNWYB4EaFe",
+        "HVn2qFAJ3mVEQobmrzFeev75oPVTXv3tivapfqCPUyM4",
+        "AyY8YTTrt2FELEPbARAU5jY7efJ5fWkV2orwwe6LqEvw",
+        "AQQbLmoLEmY6XBkgQcVD3w3fe88D5Vo2o14wwbB9j5wE",
+        "ALf2cbRPVAYXjvqaqyYer7Zv9xnj1jfW25HYypDb1DBD",
+        "4Dm5SDn9N6Xy6tQZnqUojjLWnNeATVoc95d4GtSPf15Z"
+      ],
+      "sample_burner_devs": [
+        "3zVnh5JnhqmqTSnDBt115D3BC2p6kQofmsq6h5WzqReV",
+        "62an4tRiWz3A9TxvsadkuWsCoXyvtyLdGqgWthRN7a3S",
+        "6VoBKZhjQbnYx8rEhm2qRT7beKdXNunuCkFzKx2RkqVJ",
+        "7qrhR6ztbTixTXpHmTi6aCcv43NF1xgtAUp46pejBEus",
+        "9UmRzKE46gzBUBkcH9FrsKCxPV6t5W1UEf24GSgNeP9t"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "AuF24gjL97qeW6YoAykQWoJPSmaB32unYAj9oX2Fpump",
+        "GVQFdQLHPkKJnfcCcerkg1AZoVGJhL5L6mVptcxDpump",
+        "9FW2soPgjSwPFcXx66tXpsXtJm7pzXH4kp6Wc8RApump",
+        "E1WoUbLsn8mdXmMCJiLcRuvunRVM3vqp9T8YVYoNpump",
+        "mmABYYCqSJQbtALAdaQPmb9DzncUaxx6KSmW7Egpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0015",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 5,
+      "bundler_bridge_wallets_count": 10,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 14,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.8571,
+      "total_insider_net_sol": 59.09,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 27.61,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.1429,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 12.1
+      },
+      "top_bridge_wallets": [
+        "58eViUGLdM976io2T2Y1ix65GW5QYyy7z8ig8g5Lcsyp",
+        "5sM9jR55bKvZ8V5prCmXMRfZf25zNJRkP2ebewGxLs1j",
+        "7NLyXFc2PfHFdR1K81ZGZ6S7RK8NCXGFC1XpDWzuTuTX",
+        "8Mb3anJ8YKY2a78LmfScsGXEqJUhpwWNgvbb6fTsJ3qz",
+        "4joef6V5gtn96yksRFMXNbZkXS2RNsrGHuSwFjvoobDB",
+        "ANCfZmeWpxswXEudCwJPeT7dCHEC7rqhSHCpfn7dErUi",
+        "2FpGnavry6PsRwgnnUjbwkAKzrHiyjcbNXECUJZQAUSe",
+        "5DQyHErihP3FHBaDNqXGaLaAdPPivoYw9FtND2aS3X7R"
+      ],
+      "sample_burner_devs": [
+        "2DgdHMBYzrDQnEDUS9TPFuNFV2LgQYjEMN7G9QoD1uoz",
+        "2F6p8TXy3DXDx8zygmMJXXvpCJVBPznq9jaqbNVQpT18",
+        "2Hg1mpMHbknSCuNXLjAgUt8rqDvLictEJexXzUbShM2a",
+        "3dKrop1FXwcZjQFg1mSCJGYqzaF3Jmi6K9RYPo88bFtM",
+        "6frCVcbVtz7nF9yDdjJbehr3MC2JCTwuEFazPF93NYdc"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "H3ezBksXvK6ach5JGjU5pnxrvR1JPqqV6kreEfZ4pump",
+        "2Hqf4YzJs2DY4Y2HhV6mC2kxQQVCuYeeQi98QT2epump",
+        "4NNEaV5fmK22L7NRreb1E8NaSSZnXhvMTh1cix7Dpump",
+        "5GaaqDdHGLp592qaWNRzwHzeAiewZg2vma5zb78jpump",
+        "6RiGMSdFF3xajwwrv3SLqdC1p3dm2T4mfs96mdHkpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0016",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 12,
+      "bundler_bridge_wallets_count": 0,
+      "spl_dumper_bridge_wallets_count": 23,
+      "total_launches": 12,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.5,
+      "total_insider_net_sol": 58.02,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 42.99,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 4.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.3333,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 22.06
+      },
+      "top_bridge_wallets": [
+        "GKciZfDDRyNW2LGkRN3ygRPPkiJbSsKonWrfnruLxDzX",
+        "84iMbawVppg3VLpwTvyRpMvmDAeE6my8Tp4C1T3RXUu4",
+        "HmywyQp5MtMHT5k59PXutjzqrMvC6vTWx5EP88dFiGek",
+        "Ahz951h1i91DySxjWP8v3YX4GN3yE5ExLnN7BbeJN3mJ",
+        "GZCXm9y5YmTAdGFzxLFDn7D1s5apHVZ5BnxbjySDA5bU",
+        "925k1K2xYPoheUJXStJXM1KKvTQVc3Wf6X9Jd4ujT9HL",
+        "cSysHvFSFycEZ7eQm1xbP3zmtyBngUst5JbfhuPZuoA",
+        "8FEXHUchDHDn4DErQ3Yb7iHacDMCiWAximt54m7asvWY"
+      ],
+      "sample_burner_devs": [
+        "2QfimXeLRX7t9enWekZQZN3tL4q6HuY11Y95RxZqyJf4",
+        "6WHw2kBnxGA7E3zXa2jNW9L8ETidRfWW7A1XFsjRBAt6",
+        "AcvcYSXepn246zyKhHHutHbqeGAEhMiRemiiCQK2hhHs",
+        "B67NqKwbyuxKSkx4vqXMxjsxFhbPNBNuHrUJccBeZudF",
+        "BHEWrKDfUpYQv4C6i5yfH51DYYChjpAvMb87unk9t3CT"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "BHSHNFvANThNejSzbug6MFk6s8sGB8GwDnuYTxspump",
+        "ABdH1LjNMijXU74sFJaJzADs116kgQsMWzi53NMXpump",
+        "D3UMttQ6hkftX5iwb5yMhuUxRRLTGGHEKSMWaZappump",
+        "4PebNYiaGpHCT74wuyRgki8aTCANbX58Ec7hgukdpump",
+        "G6DJfMLcshWYTk44v6i69E3CMGzyYqW1hzRxeEZdpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0017",
+      "syndicate_tag": "GRAYLIST_ROTATION_CLUSTER",
+      "action_policy": "CAUTION_REQUIRE_CLEAN_WASHOUT_GE_80PCT",
+      "burner_dev_wallets_count": 3,
+      "bundler_bridge_wallets_count": 2,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 3,
+      "graduated_count": 1,
+      "grad_rate": 0.3333,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 47.05,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 43.28,
+        "rug_med_s01_lock_pct": 43.33,
+        "grad_med_first_sell_sec": 10.0,
+        "rug_med_first_sell_sec": 1.5,
+        "grad_zero_sell_15s_rate": 1.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.0,
+        "grad_med_peak_net10_sol_30s": 28.75,
+        "rug_med_peak_net10_sol_30s": 28.87
+      },
+      "top_bridge_wallets": [
+        "BGXMmd1L5K8Mp3QoWShr8jtZZ6DYgCMo7ymkPKd9oGpj",
+        "5wHfSGuAivLtHvyB9o7vW5ogkckw9WTcVj9KWpFU2RoD"
+      ],
+      "sample_burner_devs": [
+        "5E46niQU1RsGFL49EK7zWyjPdbDTG8LBtWoHrX5qjrfe",
+        "Bo86Q61g8mbWWiw98nDLtKrpkR44HP13fWcJZtBW6t3g",
+        "GDj6WW7xrRv5mVDM7Yqmgv81cTr96pdv9iSaKf8EeHUV"
+      ],
+      "sample_grad_tokens": [
+        "6DsEJbYGsjr2c8ER14gUMsRgtXRzHtHvBBfsfSKapump"
+      ],
+      "sample_rug_tokens": [
+        "5S4pK7gnsmPWe6GHTnYh8RWWud9MC69H5G72m5Eypump",
+        "4EzDaSrc7ZhxuKjg118fLiC57eNiXtDwRU2ZK22spump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0018",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 14,
+      "bundler_bridge_wallets_count": 11,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 59,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.2203,
+      "total_insider_net_sol": 44.84,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 19.52,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.1017,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.1695,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 6.98
+      },
+      "top_bridge_wallets": [
+        "DJJk3Pc7PKW2wtUdFjf3518VYUK5bNuGtt7UZF2Gs9Fs",
+        "nwYKGLSMcUXSjCHwkut5THUkbus4R9jMb6KNtzWnDkq",
+        "E5sNJYXG6LV3C14Fb64Z9X1jTNMMW4EXKUuD5TuncQqE",
+        "4B1BvEgUvmccgnkMFCb4kbayK9d4wjpLxXWicZUWYwyW",
+        "CCYj2zEpW5Na32zvE2DVNeFzV8adhYsuuU4AHiKCgwEn",
+        "7Swt4Yk9NDiYJyeKuU4dXbwDdJHps56jSwuvZVZ7GFNw",
+        "4kbtmYnfAizBRW79ZCqP1HxzJgiPs82QyY9EnkBYLp49",
+        "By1bgZJXRCT3MaArpsrq15Z9SEG9ptzZxD3mFosj7LjT"
+      ],
+      "sample_burner_devs": [
+        "28U7RcqyuF7oHzQhhF7x7NwHD1ySgMALHhKpedHnyx28",
+        "2bRoascfGCKkRnyZLmzJh7cKpiD45zyEzUmg9XPZzueC",
+        "3A1UtS6nxfLSgJYHYGMB2Siq19fLuR55vYmUMaVmKX8x",
+        "4WHe9uMhXW7H1NY4cHzcvceEqL2U29Cfa4aApyT9iB7g",
+        "7BVsMqCRoeEtvVeasYGrRhy83gHr5ZSJBnpV7QeCFQs4"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "GyJcoXTn6LydgfKmYM24MCSveEe5S8DGRLzAFQTKpump",
+        "2XmWGLRoDqGbvUb4EFYQF3jCJNLZPrP5aprtCUukpump",
+        "43ibjeLwYRnNDBbiUHazoWHajf5vYZCbjzqFvEvspump",
+        "5ajA6DSwphcn6LaXv191K2Z86oEQQ7ynJjCs8kiSpump",
+        "66JS3uYumt1L1VZcrsWBDjCzHCq2NBKaTzkSAQFapump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0019",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 10,
+      "bundler_bridge_wallets_count": 6,
+      "spl_dumper_bridge_wallets_count": 1,
+      "total_launches": 17,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.5882,
+      "total_insider_net_sol": 35.82,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 22.61,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.3529,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 9.58
+      },
+      "top_bridge_wallets": [
+        "FvysZGzSHGQnfrcsangfq3m7v1a9DsntKmoHqPo7ZgDF",
+        "BXVt2FYSHpF3YvuYQbJcEH71bWB7bRtyJrqtDyCWW9yM",
+        "8dBKrDAAuupJYUmmCH98LzyRDYBq9azdwdECwtWrjHsV",
+        "8ou1px2avpzEnyqeefHjF8rb3jQ88JDUs6Tif7K82wBy",
+        "H8k33YqJ7Utz3sdpiscHqqgNyA98BpyNTfNPmnvnbjgm",
+        "A2sQy7MNmxMJLMEQj96AxzEZXxWZ5LCi5TW1ggnsKRYE"
+      ],
+      "sample_burner_devs": [
+        "25e38FP89UMXicWEi9Pkw31kLPDntSBjCDqWcuPwdxPV",
+        "2gQhGM13Cze4Mg5qCmNuUtaLSKRuCgKsLyyAHvSfrSEm",
+        "3PUZ8VZgRtwEaN1uzqqbMK5LWNNq3bfv4FdKiXxFadxF",
+        "3gnFBkQKygMWuZcmdT9aeNCUMcZSwAHxPPen3aQoZikL",
+        "4jaH9rzjUFzPzP8rS7K8GxDk59ZSxrAptMkTbcVGS5BW"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "9aQSKBcSFEjJfahqQh3FdjzceZninzQRJSu35VKQpump",
+        "AYwwifuc3RwwtFpL3XMUaiaNZG9wp8vi4EcKQGWhpump",
+        "J66Kjp5SUKd8BQuHHjYVmo66UsMu3nfHxR9Bgwi6pump",
+        "86wDZgynKfxUJ4VhTT5vsHnU8FnrqmkqikK1xTAfpump",
+        "2JoSUJdUNWpPX25fcEJmKT8zcrjHL1LDaeejdQVbpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0020",
+      "syndicate_tag": "CONDITIONAL_WHITELIST_MM_SYNDICATE",
+      "action_policy": "FOLLOW_ONLY_IF_ZERO_SELL_15S_AND_NO_SPL_ELSE_ABORT",
+      "burner_dev_wallets_count": 4,
+      "bundler_bridge_wallets_count": 2,
+      "spl_dumper_bridge_wallets_count": 5,
+      "total_launches": 7,
+      "graduated_count": 2,
+      "grad_rate": 0.2857,
+      "insider_win_rate": 0.7143,
+      "total_insider_net_sol": 31.42,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 44.79,
+        "rug_med_s01_lock_pct": 41.32,
+        "grad_med_first_sell_sec": 1.5,
+        "rug_med_first_sell_sec": 1.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 1.0,
+        "rug_spl_dispersion_rate": 0.4,
+        "grad_med_peak_net10_sol_30s": 31.4,
+        "rug_med_peak_net10_sol_30s": 24.14
+      },
+      "top_bridge_wallets": [
+        "FQPXfscBteX78JEH4QDTk4jpELTEFN5z49LxBdJ9f7q4",
+        "GvE6nrjz6Ya9aZvgpU4D5HteWFHpDfKP6k3eCArwBjP7",
+        "EEuYM2sBFeWrx6VNZAzsyUs5N2NaVHMs25UDCQrWBAg2",
+        "D8bZvsrRqisg7Y14qcQaAnB5ozYe85zp1QQm78DD3UoW",
+        "HwqhztM1ddZQwhUtqtX1RYrbNRR6jbsekSfTpWvBnpuN",
+        "EsKcxpczEVtM3SFmhQiinN7B7WjxH7DxnpgLu2jghSHD",
+        "8afvTnuX5eP3fxEEdWeLwGFUDUpJcZNm4Ya4Bo3cchd9"
+      ],
+      "sample_burner_devs": [
+        "4Pu8QAnKnQjSKdEakKgz9ffVh9Ww9CmCZmjJTVBzdycZ",
+        "951wq3qDowjKHaycrNaiRB5WpovYVKXnqhnrcKPh46zt",
+        "G9gGBJYCKfW2AV7koW3hqLMrKUMJc3tf3uxHe9SjU5J8",
+        "rvFszU1NFXxPEkidVmWSGAKZvJWKFDjhqwMRqh8YCHh"
+      ],
+      "sample_grad_tokens": [
+        "AjksovuWbHXwknSqGfqoMF3ZRHnkawJEpkB2UspWpump",
+        "2nWwBvZhGWP2uaVFmyR61L6AADxUmXkrvHp8g5vJpump"
+      ],
+      "sample_rug_tokens": [
+        "9AGZt1wuQTnVg1QX89UU2NsGbD6u4rJZtTnnj7M4pump",
+        "AQihsyqwGLZwP7fzXnKbWQ2YxWEwPWj68Jo69ae2pump",
+        "BrBki2Fm3wAQDioxZ7bx6QFZxzskjJ9k5Ezdgv21pump",
+        "GQ37yVF9TTw2rQyy9eM1rD2U3HGDeiop6fWn5gZ5pump",
+        "CPRPk62NaCPh4FnARS3chNz35AdZ86uyFYd19kdTpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0021",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 2,
+      "bundler_bridge_wallets_count": 0,
+      "spl_dumper_bridge_wallets_count": 2,
+      "total_launches": 2,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 29.97,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 57.37,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 223.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 1.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 1.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 34.61
+      },
+      "top_bridge_wallets": [
+        "E2nzSiQJTQLVJPmdvLXVondurZCNDirNhx8tnkk915MH",
+        "Bvo9GECAJUFG4qbiosZS7ds8Ntru5jFdCGfZBkmyw2hL"
+      ],
+      "sample_burner_devs": [
+        "4NAj8LNSAZe956xFpUA6SEHAbdbLSY4btFdti6GuvChw",
+        "CJ24XibGP6GfF7kvokmZhSw4BNBXAC74gu8De9qJNms6"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "xZGUwuQEtfUSJJki4ixdduCLn5Mux97qKNzvVxTpump",
+        "FPrpaKt8Yf6Ay7dUbHAh41Cfosz2Uj6TCCABxKNmpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0022",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 6,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 1,
+      "total_launches": 8,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 28.54,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 12.59,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 3.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.5,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 17.67
+      },
+      "top_bridge_wallets": [
+        "6ZqXfUiyN9JpTG94omb9g1SckKnf6RSAW8pu8Dg41JG3",
+        "6GrVLJrai4TdxusKWiBh9K3XjjtgYDVdii5HYB4dA1Yr",
+        "9Uwa8DZ9ZoXtW4Ca8qhKFBzT3sXkpwUjCUQ6BU4JTd8M",
+        "B3vXCcu6devC9ud33NGqKgcK4dfm8XCwbY8w3vyWiwJz",
+        "Cr2gqCxFxd9VkkLjgecJRuAN2qJqsP2jUHrX68P5232w",
+        "8UeS5Hm4cR1QkPKEysmcsaKjDhFWAHSvBVD8pT1jJJnV",
+        "En6BUEECLFtTwaQM6zr2vGs2d67TFyTVuHdWggcARapY",
+        "DvWpEE6TZZTSY6VaJ1t2vH22Gk2sHEdhBjdrbgGSZrC4"
+      ],
+      "sample_burner_devs": [
+        "3r5nyEihDLimdtTVDumwKLinGcxD4913dgt4RmWdM86Y",
+        "4FMoVKxDXStGek6wKvHysGcytidewmde2YQ3j5zC6GGZ",
+        "6bXg86MEUV7ZrjNS4QPLq3nrKVZsyPJg5ivwuE4otqUb",
+        "8mhpM5gVvM3R4WnYzR9cddJVuCE8ShnUvMMuLSQCHeVR",
+        "GC581JHvKmYUnWcsxs23WG7aP8WqsiZjrLvb18P9EmWQ"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "DP82unRjmMgoVJmP9vrdsqeiYtHWQPMhqHGEoKGvpump",
+        "GqhQ8Xn6vuvMWM5ntwTCDiyqmDK5V2CY7BCMkQvwpump",
+        "GDKMXFYwwkrPCZ2R1Eatcu6W9KHYdrM3diDJ9H4npump",
+        "Evm1PYztwoeNjW2qeCUFEfBpZihH8hAboK7AwLVepump",
+        "4Nof6nmDQdwgSNfsoLJRHDQMKHxfXifKdW2uKb71pump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0023",
+      "syndicate_tag": "CONDITIONAL_WHITELIST_MM_SYNDICATE",
+      "action_policy": "FOLLOW_ONLY_IF_ZERO_SELL_15S_AND_NO_SPL_ELSE_ABORT",
+      "burner_dev_wallets_count": 12,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 12,
+      "graduated_count": 3,
+      "grad_rate": 0.25,
+      "insider_win_rate": 0.9167,
+      "total_insider_net_sol": 27.65,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 46.61,
+        "rug_med_s01_lock_pct": 46.61,
+        "grad_med_first_sell_sec": 157.0,
+        "rug_med_first_sell_sec": 25.0,
+        "grad_zero_sell_15s_rate": 1.0,
+        "rug_zero_sell_15s_rate": 0.6667,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.0,
+        "grad_med_peak_net10_sol_30s": 47.85,
+        "rug_med_peak_net10_sol_30s": 24.01
+      },
+      "top_bridge_wallets": [
+        "8p9M1oodTs5aVK3Ahvus1Xjy29z2Q3Ecscfie49M7uX2",
+        "G58u4smVcWCT3YP5qJxtzG19Y1x46h1NLhP1LYY6NQTK",
+        "3bpGCAbUZyJvaxfjZYk4J56AV16tgqUJXhB9N3adibiS",
+        "E58S5whg1YxcuF8FrQB5Fm77tKU5TYWMdbgHA3eAvyu3",
+        "7pf37efC9hQMRB86o5QXFoWeBgQFWqp67Hez6ST1NEnA",
+        "57PgX6eSvvRVeLc3jARNiSs28XJJG7UxKVN4aEPU12aU",
+        "7qbdBA5SHVmihfSDk2dEcGwzKZNUJJ8QgCxkMEa3omcQ",
+        "BsjCGTPKvjKhXA3nT9ZW3h6YQizBodndhRR3yWWQqAMt"
+      ],
+      "sample_burner_devs": [
+        "3RwVQYivEeNpNuRNZLuKcERo72PzjBb8rt2a9LQo6AJS",
+        "46UpD3RThQSqtmy9EvKGMUZWpgg6f6uNBhA1crATZzEu",
+        "4oQ5vZiFRh2j6yRUn8NKkUZUnD6N3MW1yD4H5ZU99qBy",
+        "6iX1AJFzE7YS4ofoGE95zyRjqRWMVi39zZQGADn8t7Et",
+        "6oL88sUkMkkFLqqRem8o8yqoYZ39tSKrufQgYeL1PRMp"
+      ],
+      "sample_grad_tokens": [
+        "DXjYtMfwWutcSj9JUbWNM38oWUB8uwAE1NE2KyKepump",
+        "7L1dfqCyMUtR4VWBbJ5MyqfPxw1Xzdkpz8Zfcavypump",
+        "9vTKTZaBXuJa7gYqdtsmmQVVLEKKRfk48pQVfcRdpump"
+      ],
+      "sample_rug_tokens": [
+        "cuPpz7vJQXhfTcQZWZZZWRnipm7oczLSrEBCMzzpump",
+        "8CwRTXd1AetNraVc6EkHCoSEpQ9WUn8ntDqiA3ATpump",
+        "Hx6w52RxDy6W8SXYsrBtt6FUVNuhbTPFGBXpyTJFpump",
+        "BRFiu7ispZ9nABwpg3szPX1rTfqSgLLRgZfm5aCMpump",
+        "EidvDEKeAQ4zcJVM8rSnbBU1zMdoiUuKzwQeB87Qpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0024",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 2,
+      "bundler_bridge_wallets_count": 1,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 2,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 1.0,
+      "total_insider_net_sol": 17.81,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 43.44,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 4.5,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.0,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.0,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 31.69
+      },
+      "top_bridge_wallets": [
+        "GcJKaQupWGf94gBehkBRzgDdVF3kK7RwkK7qzRP9AcGz"
+      ],
+      "sample_burner_devs": [
+        "5eTJcTgcoB8qKRsGDdd6CsPZhUUZ5vpSMnd5RVgCmHTg",
+        "6Z1E1Ne2BUu4s1LNYgoJMJzB5TkcvVTBfbY42FzFkqf1"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "A7GYSG9xNtoMYn7LJhHxChiDj9ssutRDNLVRvKUopump",
+        "Jouv1NMBaEMzzs52QG5D5TPxZ8nXYN9kTbCKGSTpump"
+      ]
+    },
+    {
+      "syndicate_id": "SYN_0025",
+      "syndicate_tag": "BLACKLIST_BURNER_RUG_EMPIRE",
+      "action_policy": "INSTANT_BLOCK_SLOT_0_2",
+      "burner_dev_wallets_count": 8,
+      "bundler_bridge_wallets_count": 9,
+      "spl_dumper_bridge_wallets_count": 0,
+      "total_launches": 18,
+      "graduated_count": 0,
+      "grad_rate": 0.0,
+      "insider_win_rate": 0.7222,
+      "total_insider_net_sol": 16.61,
+      "grad_vs_rug_forensics": {
+        "grad_med_s01_lock_pct": 0.0,
+        "rug_med_s01_lock_pct": 22.44,
+        "grad_med_first_sell_sec": -1.0,
+        "rug_med_first_sell_sec": 2.0,
+        "grad_zero_sell_15s_rate": 0.0,
+        "rug_zero_sell_15s_rate": 0.1111,
+        "grad_spl_dispersion_rate": 0.0,
+        "rug_spl_dispersion_rate": 0.2222,
+        "grad_med_peak_net10_sol_30s": 0.0,
+        "rug_med_peak_net10_sol_30s": 14.97
+      },
+      "top_bridge_wallets": [
+        "4Gik2qph3HmWxVnS3Nz5CXnGFbsh7TYfzmpqxU3p4i6G",
+        "C5EMTGGE87SqLyuvhShLDMj2jUBwqBLJAZF6ybK8Jyqw",
+        "4YZ4GGr1MrRuJhCZy7sqm99Q5DWaRpMqTCZVef9u8cjq",
+        "5rTTKPSqtPMrtq9jA6WzTW6qt6pwMAYUeBZg8ECwpqpV",
+        "E2uecZA1H7fboFybvGWYPWxC728f6yPFJNWZdW9j7sPY",
+        "CiAaKzXjbmAr14Siqboat68H3hCSfLntgtZTkaXj9xU9",
+        "GhWLD8vukvCDVVhh7Z1aSC3yqN8Y3y6sqp8mJcgc2znj",
+        "5td54McCjk3BfMCGWaZGhi4X1FuA2vViZrEaeLPssNmA"
+      ],
+      "sample_burner_devs": [
+        "32YN3Qm8pNS9pq6mrgW7n8xLNAkCEwBcyZAMZcEvjCHL",
+        "36A6mEN5rYJdVTb6fMqVvG6ez8g2mTYdr1omWcQ1kDKG",
+        "9PDoDdKzVinWmgCx2LfvWCcMNRAX4BNMR4k1x615RwfJ",
+        "9Q27kHAzwH793kXV86QuBpTVXjLbHmHjQa487o7AcU1A",
+        "9cdZg6xR4c9kZiqKSzqjn4QHCXNQuC9HEWBzzMJ3mzqw"
+      ],
+      "sample_grad_tokens": [],
+      "sample_rug_tokens": [
+        "AJqobbp1fQgAzshDy2kYsioMGPcvPCa9UoS1pC33pump",
+        "2jWuaSsDgetiz5KET9bXG1qm4Abv2cG5CixTiLZ8pump",
+        "4i7EJyJoSXFMKEhy39RuJZDTk6FYUpv4qyQ2iVAjpump",
+        "5LEZzM6Xni4XEzPZNNpqfqCqBe1GPUrXZXhfTyTQpump",
+        "7T5KMzi39xWNeSQZCfzNDc8HampXxUdS3DneDVNCpump"
+      ]
+    }
+  ],
+  "wallet_lookup": {
+    "2Ak1DDCaPxeoc8wQAwgxEvTzg8aaUj1HxmsuSiiyi3HQ": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "2evvrFnrMuRYH4TS7FRHB8g2AoW5RxFg5MTYoB5apgw7": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "3uDs64zdELxEsrMynkHPya9rGStPzWWMspi3LPQEg1YJ": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "4FutHCaRQhAHPPAtBg5T9YShTnuBz95TewPqYXuVBx64": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "4ZBCgcD3JjujDtMdeeEynb2VGm7Ma9qqJYkLASjBfh1F": [
+      "SYN_0001",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "5SW48zZ8GotZvjeL5UFPpYCgXqunFh3wBv5WH15mGF14": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "5SW7p56x22LKj8gYcE8DVVd1S59UJUGR9jKq2PFdKiKg": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "5nqUQijFh8Q6xvz3ufdscpBTaxHbRD1AEV2nYRL5ygLB": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "62g9TLd5QNt6HGPTD3Vf91R4voKzDQr3NL5gMe9fNTC7": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6cU7sAGx6TvS5UJG59derELGuA47DVQXg3ChYC2kC6Dx": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6rGd1iBxXD9kE1Nadkf5ZkuDQ7vE6dg8ojqfw36Wu4vk": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7mjSntGrH1DwixgLgZ5739AB8ZPJmTv45m7nXpFF6STT": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "8pauXng7ppipmUykB89f9rSTAewd9usZPvzVfnZ6Xjkm": [
+      "SYN_0001",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "96w3taTdxvzp6dXyspfvB33E5VL1fCtxdmVRPmK7Hfmz": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "97APXaGE8KRYLDHNikAvHau7RRkdEDKCbTmEpEWgP3qT": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "9mc9oAYQwGJa2t7b4dhZuXjYnf74wC6Np53mFZxzq1Rn": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "ADKEJMLvgikWF1HBFw26imSf7CYakdH6vsfQdURjYzK": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "ApThYthPTxDeDGPZViioHfJcGi3cux8jw6wUSLrmvFF9": [
+      "SYN_0001",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "BoyEmgAFG8Zf3uzhdLGexbsoNhejS4C3FDDX7k4FhnkD": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "Brim3sBMDCVamJMjW7qpcbifr8yMGK3qdWjx6Uo8EpCD": [
+      "SYN_0001",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "DEBk5CobXviGZVFJk6koLTPMGn62cEn3opZo2NDkVPFv": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "DKY8yW8zynZuUtr9hYo8qrmmRswTQK2juyaRDfp8WX9t": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "DpAjsNYrozAq2Z57n2km9mh87VmUir4xRGzsf1a83Fge": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "E78vzTbHyQUFGigHPFiaQ9eQYfv4qwb5YDE6RJ5UW1mF": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "Eop3C9siAVG86cWqeh3MoPNBLM4YXt6T2WiZyBX1nDZ4": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "F9r7nkFV7iXBEwkLTLV8Afum5dHxJ9A8KH8ZCCBFomf2": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "FLq5bGbw886HNfe1AntgPJnz3Mvka1xgfuuhy3y5AD83": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "FgCyZDspTPBnN2dLDgKC7oiRiG7458LMn17rfwa4a6kw": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "G2meWMLHUK281NutVxw8YUXttywU3YjdPv6UirJFUBVn": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "Goo3dxE3HYioZKnDSFuisy2iLvt9tJepK4Vjvw5uVFS1": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "GvA6G8ZdLkxG88P8MRJ3Gqy5wveFVgtzcDzS84k2a5L5": [
+      "SYN_0001",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HBePTVBZHFEfzAU8apWtJtMe8wykZeMBSC5QYYYc4b61": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HHrPxBS7UrxykrZUopqVR36UoaYNtfASZswR5yL1zGK5": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HJhi1KoEVsexLbwvWYS6a7UhMNV3CkSxPsW3Chv7qQnt": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HQ6bGEhwmtbrw6vhizU3RHXXbjngg8xqtsq52AJ9seti": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HxgAfVixgqvVojTuLTizFC9jkpdBCK7djZxKSG5Aj4Tn": [
+      "SYN_0001",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "jye1W9biTeBzFc46NeFCpVGDVrDFjE12RwViMy5mwGj": [
+      "SYN_0001",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "29yFzeBZgxf5zqrAkKXwgZtQehRf4pL8WbV2nRJikbw8": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2ZYmnSQysTaupebTWZA3xpdbT3ZdKUKmKETESMFmfAZQ": [
+      "SYN_0002",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2xpKp8uhEuHdZU7iwMGzD1z4csMh4sMdsSQ3x1xk2xMb": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "32HvZxYEgrE6JNier74ggCj3nPJvtSE6ayivdF8hiZBt": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3Hk23FA6ZDgzpz94qgHuLvspuz8xTupK8oaegcQ2Nud9": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3R5fNHaYuyrMEk5ii2uCPGT5MvsjwW3h7FzE7XPu5mt2": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3Y1MAmHM26oGmn9X3XrJ6jsXhccz58m3wWEkm8f6ieVt": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3fKF8cbyWKU56fpFkrQ1E6zJoAh4mqArdsPoUE6ycTKL": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3fhyNXFJcaX5oQzQCybmJUZiRkWwHJEYAW6HLX58bV34": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3yrJE1A8dgSuy5NLimG5GSYxA6wMkvnAYLD9Y4xR2fjJ": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4Lm2uqHgauVS1gzzNCd1F4FeGNwzUp6dXp5uqHxmrnDX": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5AgcfqtVic4k44NWKZcXGfbN2BETSjfHkuyFDv8pJE1j": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "615kAYGKxdX94SgaMZuyHCNTPw9TeHds9g4TFS7wCbtp": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6Kj5ChEZnyNjgATjjSvp8AveJRa9Nerjir2c4Nh2RVRp": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6kkjU6JUUwP7v3wsZPvXbmEjvTTQvfAiUhWZTCQ8p1Qh": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "75GMVrr2xfgAeybuNg1VMHqFE3GTFJLzEHo6xC4MwUzF": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "78N177fzNJpp8pG49xDv1efYcTMSzo9tPTKEA9mAVkh2": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7CFZdPbrByHcNTpzqjGBBSEZWwZa9Au2VovhbnDt3YnF": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7fCDZFUL34rvJZHz7zmXwNs7VqXfn8ju9B41Pokt3HG8": [
+      "SYN_0002",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7hRQwJEEwa2HhFv9Ss3ZbA2JDzuVT1CTLp7pUK7TSNVh": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7moqFjvm2MwAiMtCZoqYoTAPzRBxxMRT2ddyHThQuWjr": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8HeDT75s5g4CtCimH5B5nySqCiQhtWii8UnZhxBtFo38": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8YcbyX92UHTU23HZv3ccP9o13qibErQkKaUjoxqxd7SJ": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8oYb6AfWNcpRnmCnMF6ihighkYhjC8hQugWnPoo28geP": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8viN1itvwsBDqdbRvQ7MGM3j8AJ9xf94CKWVit2WP8fG": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9uuywzM4XgK86WyUYf2y47YwG4YSMA13VQDgbBXGwrpi": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ASv4ktNwZ8uBbUj94ACnr7Nj1sTtcYnEUZgWxkMsakA7": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AVGYNiqjxhhuSMvXtnHnd9uzzTtb6MLQC5njRw18KSNY": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AqMoKz922NEWTfqHankMJBYK6iKqe6CqLasVf85hfRsW": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BBtob8wbNRGmHrLE7aHPYk4Y4ch6WTc9EsUbADgpEsWu": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BLbAr8VL6akdTtjPPdRAwnSvBRegYjjRuuXQB494FdNW": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BoEVpctnMRtB7XhaJ99gNRGhP88HojtPvJ76BwX1gUwQ": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Bz7VPzrTX3ZaGCn1hHE6DBVTj5aMfbRsTyioZiUvedVX": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C247NmqHjsfcU2xjUY84KAbJN78AufU5EgSnjmC7c7gY": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CWNAJ1ZTPxWpKH3CTGpZPAtFpTzsVuuXabCw16RbaVjp": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CaEVToPhN2MpSGVtzvPc921AvTgPQPNKoKFHkj3JhYcR": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Cht7YDLBXp3jrEtmQDNXgh79Ad5gcfiPFcKz98arGtcE": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CmG77oUckdgjXwTXEanL24FXwcgU1YYzVhAaRc2BQMjc": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D4TfzDscv1i5cVJ4SA1MAJmdJ6DwAmdgtoaEUAG9moof": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D9FDbzPgr2HPRqFmFt5G6kBiLe57Mehc37iq2QB7umMo": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DWHEZ8JnfGtud25Gjhn3MndpTMshNEd12WMu2ciCa7ri": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DhQgrgabU9FuiEHZc2xVZ8X8s26mBcUs1ME8cytYGtvc": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EMY49wcqPSB3bHHjxwfMYvya1NmcgiCLb75oPoR9Veo3": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ENskGQev2bXPjaCYPV9bUcPLv3635Y18BWzLN95x4soC": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EdNcBDUFQaTxuaaiFfp5Ss4EanvuXtpGV9ZZvFFVRayd": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F5XvCe4233m6mHRbkkq2ZsFvqrPAnRrDBExeQy2fwagQ": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Fe35wgFreodF413U5Q1Ddyo1wpKw19nUNauh6BXMZZmT": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FkyBw3yC5ss9yQNJeLi5kn57j4WEBFEwEAE8hGdg4Mp4": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FnW6MLyu5UX1G4fYcmmBrPy46foBi6vm4GTWNZQkxUrF": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Fygvrv1RNvJKPj2b8br45sy7CVbh3q2YvXHByQdWMFZB": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GFF1MHoDPwXxRnHzjzPKrQdo4642GuJGpoQYWNn7TEW6": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HACSEKgf5YrREBoo871XYTFL6dfGsa4hxspeYajj6FA1": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HRj6g6HkuCrZTKNCXqnGMptHd5PvFB8CvNdqnTw722B4": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HTrUk7AacJ7gcbS1pz48qN2CvVEoJfepMuDcefiXy5mW": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HaX4wXSBqPw27Fyr2QQn7XEv4pE6HQ2Tv3AKJxVKEUjH": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HfuZ4EvaPvCGqTNxTZaS2bhSZbRF4gzKGH7PhDbDuaKw": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J4XGwjrDKESaNZmYABQ7dtkXrzv8ctDLubA5aHFn1fri": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JDQKDrc1TQgBRvdFh56tkta5sYcDj1SoP52Eiu64rSrT": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "M6jUv4JAMFGhY7PxQKHP5FaZffYS37uVc5d7sg7Sbgm": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "WzWECxV77Q6Wq83ryxMVj5SpZcXCt865GFSEcgT1Rjm": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "dKMjeGJ4Mk9S3hxdfTThvZ7exks2xMwWqSM5NvN2CTK": [
+      "SYN_0002",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "gVDXhoGbePACvSqN7CZBtQXFW9eyJwsgudPEwSydAkx": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "hexxYACiW8dP16SXnCu8UBtGySdasSArimxLoGoY5bf": [
+      "SYN_0002",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2Bonf26MDnpJPwJkocnQLfHWjdeStLD5iCtV3yC7Q6z4": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2CMMjKtY1oXKdBU5WTRXkDXCe91dAWoSb1ForTBiddVq": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2SXoT7htCK9uX47a8CD2218o4xapovuaNWc1Sq9CMRTC": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2TpfprmsaDKxxxWV62FS1EkqfYUYkJigvtCP2YrcH2ZP": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3xkgWJQjxCp2A9cFqK4DqGLA8kM1qks6rXnz8igXYqmw": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4W3fiTa3Rai2dh5USiXA71EymrPCeLxVmSeXeU8his5C": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4gRU3CoHgYyCJEZrQeTcyJr39mYTQ5K5Nt8tWYfhSdkK": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4xY9T1Q7foJzJsJ6YZDSsfp9zkzeZsXnxd45SixduMmr": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5FU5ruM4Cq2myzMPzv2RmEjABG3VfzG3cHmwor4s5DKs": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5K1ayf1uEcUrZSAJvjxycA6txP51hgquatK32kmxvqff": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5KhMUK6yK6FtDkXVmS5Tdy3Jnkd8yuRuUKWQKmGua1WV": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5RQ1UWATaMjjXC34BW6UusEUdEoCuNRECBW8nnHPiCGH": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5ZuV8eqkvzYFVEKbLvGBdexL2tFv7E5BCd2HZpjqbdg": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "67LwNGrukVFFcA1XZQ9U8ddZGCBuPvPHgMxw81AeRtQ7": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "68GAqvD9NNBsjR61Cp9pkZsNyMVcdwpmS2tJLxQzepQM": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6sXuvXEm854wVMqWZHPBK3n5zZj6iqGDU4Y9hCSnGs1Q": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6uibcxngMuXLuJ9ZqbgfVrsGyYg12Xznm9paRGrwu5AY": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "76soqCD87tUkQVNamQYyHFDnvk5KtJk9NtVgSDS3JTht": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7HTqzx1nTbix7wxU2Mjj3sDMDQRsY1hXupv6VH1rHFA4": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7fff81XzEeerdEDgnHBeYwDVT4m47RqLgK6GtJ4GzxVK": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7hA4nFrS6y5JZSjK2AgcgmN8bVACbF5JiyrvYFf1Hu5X": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7naFFwuEJWeWwWYQUkgAWHsxYKg3KctEuUj42JdAMidP": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8vQZrLsKuZDtY3fWowqGz4LNtFeEVDE9m6mg7zc6Z6hQ": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9aztChMYbsF5HRFG2ECkjfEdHHZChB1b3tRHQ2TPgKjv": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9pwYzB5HsRS22H8q3iqNNtRUabRueJxRGdsomHUZYh2x": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AHwJSnFNUiAU9FfT5ewW2osqMo938WtL7KhfsJyfpaN2": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AqsW2qxwaKKntSVKQKYBiyBjjR6UURGkWXzECTvQk116": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AtHstg34CYS2pVar7j9f667kRhCPBa6QZJ5Pob63eGUz": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BKXx8UP8r964KmCpoi5rHETejPkR2SNZGYgJE9CsEWhk": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BUKwUAETkTGKtRrPqDDX9HvXtqy4wbTk5w9aex2kD6nh": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CH9PhyNz9X8UnDLchAUoYokZpKjCRkfTMTjyPBN3S14m": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CkWMzBpEtz4LoPUkYV4rNwrkbr73tiiCGqQRp3U8uJUz": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DNCsz6Ewtfxns6nhsLmSGUWpM6UJeQi7JHjh8PT7bLBG": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DRXPafDunsHAMoo6hqyak9J5LfqT1MKBQEp5iUJMFvb7": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ERd7ygQEm4tcHMf6e4Zr9MzeHLXdiZ8r4TVDx7EGeUwf": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EVHvEjST5tmYXtcACS76prVCYaGwrZKaHM1Q1iw3Sh3i": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EuWF1GmEM1SAUvGRAMo5dKdyCiodAoHFoXvJhrf47eTW": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "G9sQPg9Eimkwe72w1xH1tPUc9RFNuK6Ufw5AyWy6j7ob": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GM3YohJFUkmsLj7nZGHL3zrZ4GrrZNVAHXmqoRsfbFzo": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J3paqfwoFnmhUhHDyXAZy4gxCK6GHCXB1dRooLNCEfZo": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "mozgusTL7nuBwiLvhafXQL7uaBGmjxLSz2cXBsYZthi": [
+      "SYN_0003",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "zuSBtGb4NC6DYa7NHQzJ3VfihAfjgi7c9gRXSLcdqdB": [
+      "SYN_0003",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2FThzyskshgbyovpm8qhpWXWVwajggPBJjsY6QR3heog": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2UCDMNXRr1w3hysDGZEjKtgHbSALRdgyjPJNEc785rBR": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2miUNSXaPBtfTnC7NveiQbHktzqquXkd2wDp8cCQJbyA": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3dPbSaF3PjJwbXHpwTAZqiuFCv7GNDHR8fCaBgvjXDYU": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "49hqCRnBpX8LAU2qD2RTtiMecE4eXmHXhkUMAyE9AoTA": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4nbySnFA7Uj3zjmLBQ4Z7hPySf93zNm7xWBbwNmTSuwV": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "84UdRWPD1Q95ye6BnRePfdD1cUSBdQK4GAnaQXmEU9wE": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "86Napv7Noe22d2vG2ZbaVtH2kw6fqfhqGj5Dv5J2Kk6e": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "88kH6XkZhy4NLSe5dq3GuRS49U8B3jtWp1ucA8Rsg2aE": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "A3annsgtzUJjpwNvc9mHMJTdZyFGJLqVCXAw1QJod3Ju": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AP3eEUXjxtULobLYALacSHDHgmP5MDm7B3GEkJZsJrGb": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AqaGpTH9YLQF8aYpDYy5UwZo8JygYNHNcicJeQELrUz2": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AwQCB3ws1zxr8LSpuhRGZqKEwh5uFPGdci1jaDpWa1m1": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BRFEbiqCzej2HiqNbRqUEfKnqAw4KUsGviwmPKfis5mo": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BjM3VbvrUqjS6Fu51TumXJ1d6kwsriNSLmU2UbrQXvGh": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BjNtCwcLq87rdUmnN89T16m1MyxZRUMzaYug2CFH8ADi": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CvCeHsXZAhtPa1ZWy3ba7dNducUhML1NzhJTbCTN81Dz": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D7DA3ff1ut3boXPkKJvQWrPxUTTcr8ay6KWvRaFePvQH": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DBQxEcuw6NQ56airieQD3WfwSMPyUqhAS32g2TXcNZ97": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DkN5h344k65XSpF9Fjs3n99Vcy4HAqyiCgzypeCgTc72": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F5MLrz6HkZiQv2ZKdDe9HAzw7P9HyWGraGyC3cEWMrkx": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FHsf4NAsuzZGgimzNAMaggGRCqYYzbH6LK2w86TfpXBc": [
+      "SYN_0004",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "eDyZwfLZBYNN8uuHxqcczL8P9n6BFiWhk1ZBCS9EdM5": [
+      "SYN_0004",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6TrJfNKiXumxmydYuxn7tbGFMjGoYJ62DC85sDFQFVk1": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6efB2GxiZ2qhPpzuiefXB9DGYz6CtpQBaibzXfjaiKne": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6x3wpXEPZNHcuaSrZc8FSkWzA1a6jTzcEhNLAEu1X7ZQ": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7A9bM1b1Cyj677edJLfbEnUrpWV6LBXm4vTuowTpDLXH": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7BcEMm1GWqz8it52NJutbXxWCTYCt6A7MAw4evdchePW": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7c3EzsTdtY1WxY11Jd3deHB5qbDRKCvTfDNrUwMYfquW": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "9tLU7zUJ2bu2S1MBN3zdNSgaXq6PCmLwnnYqPgcPZEmU": [
+      "SYN_0005",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "BNkbJjUsJRuBow56FzYcZHoA6nx5mCp5HRY7Kr4mpua5": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "BahY75qUoBtx2Z9ksXaD1udFLso5M6erQPQgKFHVwfVL": [
+      "SYN_0005",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "BsSpYCz96LRx1xFWEcbhb9XxWSM4k68kWw6Ee9sgem6u": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "C16U2L6sYuTn9iew1agmNpdiUBDVz8ZGtRDz3nW3MChL": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "DGZscvXUELAaNfTz35rV1aJSpXkXrqFy1JWs66yk1G4J": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "FU8LpQBKBtPXPnhpR3bGYFhmsMsibcnXfEyX2ugr9LXm": [
+      "SYN_0005",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "dDRTj2dBgkb2CGCAZdVuvN99ipnmcsSFHVsRt2SRbQw": [
+      "SYN_0005",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "4MSb182ubLL6KQ91G9kmofhQ8BqQemAW5XSE7r1fpkh5": [
+      "SYN_0006",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CGTvuJsLu5gNXa8GUVHrSJe7La5RFLNTzFu133eDGWkv": [
+      "SYN_0006",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CW5JYCNb5i9EvcoUrHJHAzJGvqrLaZUSBGFgz9evpBSr": [
+      "SYN_0006",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FUua9V9o2aTyJowEmutVm9LUdS9QJ21KzX16bVboexUV": [
+      "SYN_0006",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FcomdsCK3CQVQ4sPht3Kyzo18LF5y9DJq9EGnk4cqonV": [
+      "SYN_0006",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "26kZ9rg8Y5pd4j1tdT4cbT8BQRu5uDbXkaVs3L5QasHy": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "294E9ZkVbabqn6DP1k33VtQjqHrnsaVZp8icrSuyZuak": [
+      "SYN_0007",
+      "SPL_DUMPER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "2EsRiaPazhbDCEsx8pztTfRPSkVG4TU8UpmGSYrWAnHJ": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "2McpFbHbw8vpRWWnYx9sn15YkxWL88gT7p9Sn5D4fqHz": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3RZ1Gnxxwfy1wsKVtS2UA59C657dnaoonokAX8AM57hZ": [
+      "SYN_0007",
+      "SPL_DUMPER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3SiQo8MJMzXaZcJexMivmk5CRgrNxDUh4bDbgb3wFAmW": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3iJUEBP9LsbncjqAZnKKzsRXEtgz93t4k7VieXQmBz3v": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3p2458ekGpicxPTAduGwa9JMvugTWDtpvodcTnufmaAE": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "4QwJ4AXMtSjnCwgM9kiDpsGtXmjEd3hAVRkDg3o3bDQs": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5XCbxkSUHidiPHMF4bWBxaXEMaManMZEYSxdLqv5Gmno": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5eJaTXahJxCEUddsywouxRt4qzQvbsDvBdHxoNwHPcYj": [
+      "SYN_0007",
+      "SPL_DUMPER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5t9xBNuDdGTGpjaPTx6hKd7sdRJbvtKS8Mhq6qVbo8Qz": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6YPeUNVaWRuifjBRMGf97eMvF4T5WjKr9AZiNQbxcywT": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6mLoaHLQmrC1w8Z5uHMKtnw2WEx7dCvPzfc5182t2rxP": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "7GTaYfcGndDLcCCAdL6vLaxuCKATCqN7akhT973Q7pwu": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "8inTY66csRNgKNtGhqGhd4odAV2VeJBDcRVuF7UE3Eeh": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "8tudvncUujp6WRTxFrAPbie5Z1MMYR5u9AFMf1UJvLd3": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "95qwHthpbmDFgUKoitj5kVkqrzDuqkLW7zbbtqfpYD4P": [
+      "SYN_0007",
+      "SPL_DUMPER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "96JiGvtWKAhuVX3LYWHPubaafaUMjtZiuYmeWydg8q4W": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "99CP2ZAwUAhQXKnXhQoU8CqnzJYGZSQ6HGXDum2Tzv41": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9XPMCaxtvywvKQjtaPtK1prruGPiH4CdMRjUVpkB2dM8": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "A8qAUskkwhRzLvYtAbApzu742BUQPKuo5VRjx4owqAec": [
+      "SYN_0007",
+      "SPL_DUMPER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "AyyFsVW2PAz5XhdPL76v1iu83PKD3yugwSSCzCgfptQo": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BJ8L9viuBuRPfHBhZPfw9Q4g5oHtLmFax57S4TTz4Y4h": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BNRqEgUYJZNAQsLN88691cq9EsxRQsmtGw5xo9zfHUky": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BXB7FF4m5x74ZoUvVHfPJnVBbqWHpMEU1WNUZAL9W8PL": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BvRq1KgyB5Gj7kYKD1JdKf4Hmhzo7zxqCDkEzwGhCwa1": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "ByRbvtn1H59et8mRkVfGn5nAj3Jacv2Y8KvL6ScarxWQ": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "C1riAte36NeUScnE4vAiXHXeSu2xo8gzksKpnvc2ipDr": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "C3xT8UgbM5xe4B3qj6175Ji68r3omBXyRyWjaRBZEPq6": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "D8ja3eKh1gLaeDjevG4aW6A35JFh3GKgCF912s7AxB6g": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "DjM7Tu7whh6P3pGVBfDzwXAx2zaw51GJWrJE3PwtuN7s": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "EL6QR6qrEs3XTgaoqpmAcE5cWzQRLSPutTEnr3AsLzgT": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "EfGBhfpD2RNnfa4a9aFF4ZKEe8EHWaQd3VfJ9PhVaM3q": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "EmA7qBJhBi4vwCVwG4jtmgMAAQj3nhEXpCyMsFqssTyf": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "F462BDs4hXkNtogWgqR3UD2vabRMFQCCv5rUNk4kyxoz": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "F9isBeUUCMCQfpj9MgK8qkd6XV1fp2oVQ7TyefvLbwfg": [
+      "SYN_0007",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FjNnp4ZvZWd3FrGit9ny8xM84Tm43a6DXR1qpV5Sk6TU": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FqpxzuAAUZjd14pFNU2CWyKGQZtbeuT5DwSVgg9cfDb": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FtBZdWaUtFKh5qhVmPr63u7aR36RvAA4X59k4D69tvK2": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "GAw446GW1HSmnYSv9xbmXndMivRFseNFPZwosy3yS9rj": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Hkcawaet4A2Xc1WgUnwtp1zHPiJRsFpBB3NMjEdfUaxB": [
+      "SYN_0007",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "28MJrJr2Pu2GPicLj8631nApwzXUAh9vkx2J6VgLPz3y": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3aSQPKFKsjPYK175yPqzGVkriaB3zW5Ah1UCntp339pU": [
+      "SYN_0008",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6SHf2w549aAF6oqtGyQpHoSeDodTfanzKa1yH4AhXSsX": [
+      "SYN_0008",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7ZAv8MpN4ZucotcpSbj3xmLBwryx4UYJWkygmNUYx5qm": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9pzxJMzDHgUuJmgs5Qnwuju5nRTd3MjSBjyuZry7dkdi": [
+      "SYN_0008",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AGqjivJr1dSv73TVUvdtqAwogzmThzvYMVXjGWg2FYLm": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AkNTSDoJgMqwR4CFCgdHcWztZTTQ2jTC1mPaveu9HALQ": [
+      "SYN_0008",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B32QbbdDAyhvUQzjcaM5j6ZVKwjCxAwGH5Xgvb9SJqnC": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B6QvkTWSqJZv5tK4AxFnJRy54Skrk4S1VH4QG2qqs66N": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BCyNgSB1njYWrjHubBc56UXqDqzc4ixk8UHPhGbTQ5aQ": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CAsJeUjgQohPYC4t5UWCELhfSjvMVrKo4itZ7DA74rTQ": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DBEP9cQZcoxPrhGp7eUAT56DYSe71wTY3uz81yzdo8mZ": [
+      "SYN_0008",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DnSmuYtamhvUFuQs7PXBEBRF7ZaTfqwW1JKMCStCMqxk": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E4WuDtSt39GpUacPoFnaqU1jSni8LMG3nGt2mWL331NA": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ETRiYsJ73KH1CDLyEG9gCz7VcUBXbbsFXwhQ4kQ4RWy7": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gbm7nSTqCdZHUVruFW8D7bwReeFHJpjRaAHJ9GA5cPQY": [
+      "SYN_0008",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GunE1qjtnATwbLJ7bBBddB39ZdpiMtDULrEXavyHDYfL": [
+      "SYN_0008",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Hd4be2sD2v6m2Thjqd87DDTvoDZ7WkscTAq3NpNpjiiC": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J7CzrLoRvXc4kzTrQ6pkQhC4tTrFLXwrVVoc8Y92VWPo": [
+      "SYN_0008",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JCa2ScQ1us8F2T1VDapFTZPypgNeJaqFr1RYAG5ehzAS": [
+      "SYN_0008",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "282P6AicVL4ZVE7Wy4MXCT7ePJexhYsaShQ7fmWZWce3": [
+      "SYN_0009",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3H4GRCwM7Vuqbss84JDENECskVMzHx8LMNbwDh9j2PWJ": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4SWGDB3NBWLEZkn3GJEGm9m7VLki8veZsRqVctnLYprd": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6aoG8GtiScsisQC7unezAvzxAEbokvDb84has4nzKBM9": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7WbmUTatKNV1VxDWDTQxseLwpRJfoSdiEgwUgpybTNRp": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8deJ9xeUvXSJwicYptA9mHsU2rN2pDx37KWzkDkEXhU6": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8fBWstEVm5ZwVeTLeFdtWs5XsMmqLLhY4Fm3rZa2qreH": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AJamm4EP4CY1ruTB3nVSsncDQrzdxdfY8gu5iRcCaat2": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AcU7BK4Ec6WLx9nxXA4Dtx6E6S2MqCwratn1WjxsX3ae": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AoGefnxF5CbZvbd2cvxv4Ex1E5j86dqEjehazRuMcMFe": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AxspWqyUXfQxeZYVb3VPRtNxKqwcAtvmm3WcjpFCwGzY": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BfVJFhDCBHcqycMqZhETT1oKbx3vuJseRvJungSe1wrt": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Bue6eZTRT52d25ZzbLyNZMqMmagHDwk5BgFtGf8mLcTq": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CMipoWEjjm9he34xrS1nvJmTjfdKSxZKD2CHP1rfa8bo": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CwwqHyuy3PGAQ5TAXvqm7iun3R5f2MBvCkAyy9WXfiNH": [
+      "SYN_0009",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D4CSsDUsaDXYmsn2kjds9mvdy6yP9B8tQ4Ns5NNRnXkv": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Dk1WDafV1NjHYH1tuiqjLddwGUtaPGY1ZHKVZrUf3LeH": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E1ygZ7PVq9LTtEQgFkPBx7iv9qnMYYosc2gBz3MqZ8dZ": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FPrWHsHS2SVqSpCZrsdqfiND2un8d4rQN1tNQJ8febNs": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FaPWKVMipHRYXAioUc979LypvTuwUan9UiQ7ytsc9rD8": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FiFawHqxeTVBhv6YbqbLwDVuvokRpPUM1bNwAyxhGc6W": [
+      "SYN_0009",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FxH7vkDS79Ce3LkGNmMJ1jEssKbBirzL9iWTpof7L71s": [
+      "SYN_0009",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "G5DsoaLHg9VB9xhJqk5YXjW7QnMsnRWgsfYhoYQSvjMR": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "G7NvZKjoVqBDWciSYtWWgUPB7DA1iJavdvH5jty2FAmM": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HJSTQEQB9MHuFKfFrRVtyG9QKMEVheYn8SiiJuK42x2n": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HfCyKB8sDMSnuZF9ZVwDFtt8ELp7HeXYu4qH87StFeSs": [
+      "SYN_0009",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "SQYHsrN3asNBdV2M8xnqhySbK6nSLerZgdRaEY3c4tR": [
+      "SYN_0009",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2DWJC9D3uchBaNaa44mX59k4Cb7V643W64mYRoc4PHeS": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3ZxbA4hVtrgfQzaLbh6oGJFpuozEeuTQzUyfrGgY6A5M": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3nknujWiBjkRPEpDd9ssoJ6YePL1WWLEZucwA4cHQmGB": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "44Pg6ddrVAwBJ3yPq5FpXBtGw8SE5MJqJhUvmPayCvbc": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "45e2NBuoojo95fz1w78i73ZWjZ4iE29oqkEaqCkYaXoT": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5kTfix6dceRuznzExRBjZoxUxwfNb6ShpwFE8qcN5VuJ": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5pUgxQGgX36GyV5BdsBNRAw9JxJ6Br4UVddJmJ3sumhc": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5urYEgNJxMtiDweropFJR7wCs94AM3fg94qAM5KP4yva": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5xLpFzjYQqKoMuLYfDkV9nNHSVLNtAXUr98soA9yGjTF": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "69aiAKU3uJMxMLRkUEGFNt6nQ43PiVimE4ZbErJ7VSM1": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6ZtARb7GRo5Xr4JfYmBM5nCLjAXBExBKjyhSWJn591Rj": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "79U8GwLhPXcnuUpBVeZ1rSEfVoota888W3qJik48BxoD": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7PyGQQJFDUkBU1cVSvJmKka6NBqtHY7FppH2Awuyu8Eg": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8DxjWwkGAWUjFtXPJ27kZc62TbTUfa2XuDZVqYtABvmi": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8vMKJrgH9bYC5EdEzz62EyRFn2UJt1iHzQ2PqB8DNhEz": [
+      "SYN_0010",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9MsrGFJqAD1JmQCfTR86XfLMsLFKFGTsUQFCLRoykZZf": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9bmZBYi45rQeBkLryc6e72eQ3bQdQEavRMt1rR6oCtyR": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AfTLzphLJzsFYxZSKXK14AdbCkKW22KbY1Jwc2pC32YH": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BY6To1NS1yK8kxrKpnffTktkvLbjtYQMbcsmKmVGbaoh": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BasN74mSXKyv19zFqNk9x2BtHz6jpkvYJYKZZiUnZitx": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C4Svaa7djC8d3CVxaohrsedccaKqimNoJrWe9iNPdix5": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C6e1qALSEHm2S2PzDwxvBQLupwssagtVKt4Biw7mLB1K": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CoVNH6g7A9s34oSXbUdL7feWPNJ5P2RfjK681ooHzqTw": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Dg45eVSypVfjVhYy23WhsNTydms4MWoR2YFuiNE6L7w2": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FPSG59riuzHZXkJMS9V32NBDTCg6P2Mwh7wnwFYYv9Uj": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FuckUPfU7RvnuAZg1iCAhW7qBvBEde89zh3Aec5vGHpV": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FxPGhevBLDrX9D4gYWBTjVhp4NKWam7e6RnXXiD7LciF": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GHVspoLStrAVyJRntcjV41jnTQgrptFEZt4Tr7eMGTkb": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GTP5CFhtBkXvpSp4CZkmtB12KLAuxZYBADPnsecfC4bj": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GWFnLqRSDUncFrds1G5DSkcMQRKbXViRxpMZgeGBkDwn": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GwR6wqsYiyVd4iRvL6mDum5VSW5wqsKr9n1RDjaBXw1h": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HXuuXP9ZNn7WGaKKqiAcX5473TeyXb91afB7mKkRvCF8": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J1hr1wpBVEAFuwjbR3TPAHFidi5u6qbiA8EUmAD6iWg2": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "TAB16RxXmazWzCTpJbnKiREWUybdEoskuyidaV291u3": [
+      "SYN_0010",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "yXHmfeGUnwufgzdCBQW9R3aEFYvAmTiscJLpZqe1ZgB": [
+      "SYN_0010",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9r7FcyfVvEW4UevYhXUKRBWDhHPyBYUAUQ8Nr9Lozod6": [
+      "SYN_0011",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AC7hF6xGhoCMnGWEqLN3g8SvV3xCuKMNXHpxpvW8UBqF": [
+      "SYN_0011",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GpypmHdbRjqnRPvYc2Y4Wrf7zZYziWpbfK4Y3LsN41Vm": [
+      "SYN_0011",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2DoKnzfDXJAkNfNknv5saZy4JvyQnRohd1s22ZYpznY4": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "39fRKHnJgXeoz9wfD3GeE77YxgNouucH61mwRksFSGqg": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3uyCyo8UweDPTBomstbCJ8pb3sbZumKy6Bn148W1PeBa": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6dEr1hybbQ2BsrHihR7ytfNDpaRcSNwRNejiDjjnRDNT": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6t21ivYzf4eUvCHcUUBkF8pjAFSDPdLtHjEbBsWyfZVS": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "72mEeoy1Fazc15Duv3L1YXfd8LXD9Q1ayFubif4Davz3": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "83krphn2peL4BFByaK1YwpKbPnoVzJYWY13oF33NKdb7": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9PyCJXsENf1QbJCopEMosM6VaaAz16PHBX8Acvxy7Tst": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9b2zZ2jU4ChVkXvRqmTANMHwhKzLV52ckzMyxsrcVPJx": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9poqrY8MeR3jrWnWevMfazrDewk1byzY22KnbxCYkbhP": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "AsmPF7y9UP8bHiVqXx6dXdGCTm2FT4uYQytRvWXTuD4c": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "AxMwKymZbsp9Em8MzuJvvzvtFDv48Xn5fkqD4MJqfzch": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Bf3tvBJJziDjA5BtDKiuKShJkYhK3dT1VsNsMpceWj4r": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "CZ2pfdsb6Ma8MCDxpjhnuSA8pgF36xS7fmg53P9LeoaA": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "CnLDhsyLy3XCWQA2JPXfQoZkjkwTFjyoi62JhyJbhdKh": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "D2paqzPMKHJXr3SmjFE6qyJwqZhQgGqdA6DJ62xBcc7n": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "DAojgWj9EfbpjtPrfp8YQ9FUXiX1uKUApPyGLoWfQxS1": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FZ728FqoufeYo3o5fJjocgh2o6sLuKEwuhQHYuLAUfzx": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Fh7CsA3kFMaQJHFD28H2VvgtqXiyMBVgtajn3K6WUZVi": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "GHmRMUjfzBs6YKC2RRULDo6wLzUcMto54PkBXa9yYLYw": [
+      "SYN_0012",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HE7f4AA4uJbNitu9Y53A437Xf2JcruNUkTTsuVHGVmc": [
+      "SYN_0012",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "1KMubwzskVmYgfFDZZNQiMvQdeExvp5dA44a1n1bdN1": [
+      "SYN_0013",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5yRzfUeqrjso6nxxjkcJJ84X8uDwyMTGfBRsvb3qDYos": [
+      "SYN_0013",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6HPqxm9ieqqqB756AD4ovmzYUo2XBWN6orpUcwLkNU4U": [
+      "SYN_0013",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FBXwn5Xm5e1YyRyN1Qjmb2n9ae1zCn5mAf4j8TW9uJvK": [
+      "SYN_0013",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Fk4YvTKwh9k7iii4DCELfiYzLnGHBQxCtoWEgJ25rRzp": [
+      "SYN_0013",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HVERc89RVvKrMbdEoqPxriL15zGmbsprs1cMqyVK4air": [
+      "SYN_0013",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "juSvgFfCvZXiinJwCb8wxxtQhN1xP8vyd7v4Pgbv8uk": [
+      "SYN_0013",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "129Up4aHW7qqenzmjmgQ519tYeVLMDSs9jJDcbjX3Sdw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "12ZqvoR7mj5pgQasF5nEePUq9sPiav7ehnELpY65nmB6": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2499Qjwm3gYE3uS1TyM8mF4BstutqXTPkUAmorykfsxg": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "285J2b4gB7B11pS5FjydTSTCpXKWeavTr1fkPhevxxhX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2GJNdBangxhENfnbHMRGvdDJ9k6wDDgapLrN2peXXmAh": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2JjZZiJoarTqyQS2pEAsgckNtXSjABaYsiQ1UeN2XuaL": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2KzVxYCNKNmGNdojw9wi7G97CNLkigdFhRk76cjN6enW": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2MmPYaxMRKytQk5tuFLrpoWPQ6akPfGDGCE51STRrfLa": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2TUZRxN6gj3JmtmovfGrNiZnnR8ktfbBQPfdtA6oogN5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2bU6JCMqjG4vMawCpU1fvw4siZAUzdrG3AK4Q2Re6TFK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2iQyDxrYLkjy91rDNkFrHk3PDwa2bpD9WBZsntQHTVu8": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2sYD1H2LQfWuUqj3DWns1BKGxVpCPXTopvcjY9CfHxb2": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2vyU7V6WyJN4KAJmZruEZnznvpbMZT6p7DeZ9XX4AMHs": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2wbFNsvaMTeJHhkzisMyLVTCMqAYBqCa2x9NR5nqk6Yt": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "32Jk3dTqcZpQMHDrTffHCvBpAXaS8cMDwnKPXPSsumSr": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3CtEnfSYt4Lmh4AsKFyXThqR7VQ4UegqHbvMaYRHkLBK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3ERcJzhhMRzCDECAHXzXQsp3A4cch9Fr3GhLkvRNHbhf": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3VQLfWs1WbkNBjT5Fnm4uxogtuzZ635QJPGYgknkV864": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3ZShgfxQRYWUXijpME8mMCBtUerUcA7a65hQsjGNzyfH": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3r2WGQBMKZj1yzLbvKz84q2jYnAmfixPUZJr1LFcVA7k": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3zVnh5JnhqmqTSnDBt115D3BC2p6kQofmsq6h5WzqReV": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "411nh1G15V8NX9gwoD955pBMH7B7nrFrZYtwbhcFcQLH": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4AzwwnXGLsYLMnEZnpbwoTA3gQe2u4s31aQNdHVXHzx6": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4Dm5SDn9N6Xy6tQZnqUojjLWnNeATVoc95d4GtSPf15Z": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4GLVM7ws57VPvBgCswwkwtKgZLJLVWZ7jivptHobPXu7": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4J1Hh5DecPpNo8wDhJP1vGFDxnbpka7vQ1U4VKfiAE9N": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4M12vL5jv9N6ZcKmHLkFMmZGghNLR64k2dMdkpsSxmZU": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4cvyvLgmmmjPVyc1t1GgiX81AhWCB3qR3nae7pgdsxiX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4fM29XW1LgP5Er9iiSSHyzfBZNTQwrwWegbmpcnpvTU1": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4kHvQ6kKoH9qvhWg57vmBYQfFC8pRxu9kfxN4ir2fAG2": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4mu2vURiF7NbNhhM4KioKDEj2FqbMtUCg8L2QZXXP2pS": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4pdk9fcEuXwVqiZAWCoLr4DoZ9jmErdkvJ5TN4H8qKz3": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4wejnnf69TuaxyeiXEDTp59gqT6Cqhq4XXs9ycMGKTQh": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4yTrg9cgh2XL2HpA7KuxVfZHrzfb7KfqyxB1UosxgFL": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4zTm11A6TNx3A2zTLM4SYBx9tFYMsq2rvNLsqgngaekQ": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "59ZfHxUWVxdBEdNRTEJ78woPhGm5vUxZMzRwrgV38fvA": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5AiWxJWBoTQVxJEziADp21qfSyhag4mFzxZw5BjuZzig": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5CY9tsCeLD2PV52TYQywxbc5C2yFbevHCkUBZ1Se7cHZ": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5KrnXEVpMiNd3cvaf9fvfS7i57TxDQoKd2dfAB7Ye1qx": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5NwjnnakQTSdPAyuuXCe9J9i3CRKPkHdk4mzc1G3xetj": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5RM7tScQm7TQsVga2nmv7QtPue4Ag9zYj4D73CJCFqcw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5SgnQwUL44YXL5eu4CB6V49aM2z59EWpKmPgECPr28bM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5Tqp9mRYnsprp3vJEePSEPLycbjdRofaFh3NAeDXUSY": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5e6bR7rXFenNSRbD7yei2bGg3TgqkGZ3JYiMY5gRu4MS": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5fjf4xMci19oYexcHX47i6iVsabemfSvpkZJpNsvX21": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5h8ND3PFu8CM7ae2mMjVqzQ2DLXfw9AL6gAD6zx7bjqL": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5mstgSwoFQkx5rkKXd12MmJEhv7rg7ZXUTNbV7ffyXc5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5n4yMb7Aajb1LrCdkmT3j29NqqM2NQ6JKMDz9bV8zAp5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5reBgRQHJgGeaL2SsdgTsSh6RNZWt1jCzNAnbvGF4RTD": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5rrnJbpbpYgFv9scScLb7F5FaeoaDGuuVNsKSAd9kekM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5uoyWVrEEF3FUPJKefb9wV7db7vGfYKbfKKBe9349A1U": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "62an4tRiWz3A9TxvsadkuWsCoXyvtyLdGqgWthRN7a3S": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "67U7tKL4urPxsHREjU11aJVD7MSX5JwPTnZbAi5KEmT6": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6AgGH65fGLVthCbRa8RWuJgFh5MieoieEhYRbt72BqJw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6My6fyC6Pqo7v4nT57T5dGqKYjBgZSPBv3ZSWsSj6R98": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6VoBKZhjQbnYx8rEhm2qRT7beKdXNunuCkFzKx2RkqVJ": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6dZbzA8EBdRCrMqxySX4g4Zk2X1FZbLvDLgZRyDrDpTh": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6eyUZDv8cXPFM3KajAyCAdPRguQxAosGhfF5Bt1CLa69": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6gX2YXnFKY1Zh5U58uUuMuahPfY9dpJpaptHq4aBzGJV": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6iSpbgzVb2syzWpPeDX1j51xQP23DmtKwRNpdwqBzbfv": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6ysW4GMPXjqtvB3iqLseC91kiDNv19iVux9PiKnWQJsF": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "75jVr285XyGys64mKK5VoK48E2wcQc1T7PYu26UgBrgj": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7DsrYsLyms2Ljyd7vyQiXLNPv5ZVMuSFQdLnQf8bd9d2": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7FUKoXe5yfjUWvD3Q6s23Y8A5ZXrhwLWD7iAJ15HRR8f": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7Fip1sDZpoixHEuufE6YYhhthTUFV57cbcmxnVZRY8yg": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7RHnbSy2oqSHyo7UeiHSScHN8hVAHrwbH6GM99TkasDT": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7TuaYpj1pRV4vcLMchDLu1BbNQ1ATqe4hwZqZc5DHULz": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7YiX7oZCyVi8xF1p7LK8MWFK6BHzqr2FGGuuo1RTKcqv": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7mxXbmBmmZ2uihfpoTNdtr4nSJMPuMQYKwuMvPxQoNMq": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7nuQ1ZaT2H8EM2vWYtzGV1K34h8aE1JAhbzjfWxwohcZ": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7o6LseHHcCE3H36mNbvBFsHTXcP3XuUWxsudk1mFX4hU": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7qrhR6ztbTixTXpHmTi6aCcv43NF1xgtAUp46pejBEus": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7svKrKGBuviq8eigFeVkSgxMMqeU4ePcecmfS9QHYTJj": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7zACn1Lbi4gN9SNxub7dtnPusbqKVQURyjJD88cjBBPt": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8FtWTm45Q7kS2RpnHyGZ2RsioM8kMhwZrNaqzsoXBeBs": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8JLK1yavqCBFf4BZtTnjBopsdNMhHXeiGGy2UeTKePkp": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8PdjfWbuL2p7SaHuzqhtD1vu5So552ajzfmzJkMULLfM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8SXJjiFtzjrbF6rBuNHizESkfku8bPhw1x4F5hBFiiVy": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8TWSq4WsU9WPsGTh95y9exVJuPrGGteuP4bVwR2Gy7tt": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8itGtxHAmLvZaKeQAZk4bCX9R55BUJFXbEPPSbUabAuT": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8kkpHZaea64GFoQqYob4k5dgWvMKjLvChzDiUab8Crsu": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8nbQgd46GT9R6LxBhv1JnfGAp3xKKHnzt3tZQECYU5de": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8nxBhndsBZEW7u3NTiBwdFgeGRrpv2C1F9zFQ7StorkN": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9CD2PN91KBJMHLveV1DfMHBY6g6LPjctawXLcTUGZfqg": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9EaTqmh8noXk51gtWCNdTMgfEKVjksHF5YsXSQMF3DxW": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9EynGtVeHKqzzemYRiYNtNV48x3MhsJnu32UKVofm3jT": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9FafpdoCctRYK9qSjwsy5KGJuMWBCUyRgkNB4VinW8QH": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9UXPeraZZb6yuMdpoFPyqri7RS2vVYDYXNF6nYCB1pfb": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9UmRzKE46gzBUBkcH9FrsKCxPV6t5W1UEf24GSgNeP9t": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9a8S863wGQQsaYLVi2XmnJi1z1fKzy7uFY44J14EB2Rt": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9bSQGK3zWwUApNWRxPn2Cspk2MvrrhwT2X3AvqFXn3NK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9gJWSmyoQJZJqH6MBLuTi37aKXEaCx7D3oKNKjWhdSEn": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9tPaeh8tT21ey75tGJSXbSvrf9FsmR7FKGZavfXAuvS6": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9xznvGzC8cAZy2CviLyLxhg8oNUAvzSijKuNbwnqgPRw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9zoxPtEpxBoxFzwNfSg55jkfNMxTdkmdJYYtsTxkKL8c": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "A2kH3tQZJsUbxPgDBBAMYTpS5D686zF5z4yfUp6yYwZS": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "A4cVua8rkSFNGupis6No7zhdobNKUwMPpeaWNW4MsFFh": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ABwHH5MVCqzX5XPHJVNifvx2iW9mQTDUDPyTm2xFN68h": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AD2GxCRM6TZBLNPd1H6d8m1FLGDjt5JnQ2KfiHDkXsps": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AKYEZ7mRJ7Lgei3kJAzgywjctmgUZsxjPsp9HSN8hXbn": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ALf2cbRPVAYXjvqaqyYer7Zv9xnj1jfW25HYypDb1DBD": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AMyC6GnFWtwggGjmQCjhr5tvN4Eqqvzz8RCoUDCAuEyM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AP4UfpeQf7nbrHFgq3cfTwETbesUMR91z4gKq23XJXei": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AQANvLBYQ5P2teLsB4rEu8MgiNGakbqXqMucoLEqJZfK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AQQbLmoLEmY6XBkgQcVD3w3fe88D5Vo2o14wwbB9j5wE": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AkUXoD6ymV1qAH8R1cqzCMkRw3NttWmZwiftLD12RdBc": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AmV2WHfRkitDdeubhvAmbCvtNJojsYSEUgmQm5yNn9E8": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AqhRWHsfqTA8FQ14CBaLSi53eQw1cuiMyXD4ekEo3xhz": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AyY8YTTrt2FELEPbARAU5jY7efJ5fWkV2orwwe6LqEvw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B54b5z1uHmZLDNMqZzDzSGejCRzTEoWihJbTCEspKLgY": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B6fezATPPA9DgxirSksbgxUJFSutQ8grpDhCMfnxgw93": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B7vX7QKgB9pBmEtuLnCd4MgnVmSVUbUGycSiWVhZqoFb": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BABChmajP67TFjGn7836NN8Y4nczK2ELn4t488yaQ6cm": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BM37t1Jc4co84mA21Vm9ca4Kbw5V1KR2uHatdRjACPxo": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BQofZVAAAQQhmucaBF4wnxzeXgKZ18P4i64UkmmZLQDc": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BSPJ9hFkEXGYkJrAMktCTdyYxerDiW5dieyhwzYQck9V": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BYMqP7X1N5VAko5zFNZcMM43SnibDQdXW97cje7j5Xwh": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BYfaQnGX9ER34rzXnbHcJhGcGLdd7t1aZNoob1ttk9hs": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BbRWrr9qrFg9XQZA9n6ozBw5Rc33yE2636gNThjVd1y7": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BbY9epWpapjHmeq5EaFefkb2LuGMaAHBsADkqVgzDTqi": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BcKaGEBkvKtQAjgTiNF3mnDQEpV11UNjEiohLPLUh8Xo": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BiQLsx6zkAaSSDmyCveEZYr8F11Z8Sqt52MiyR1REEz7": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BmSNJxyAzbLd9x28YKfFoUHdgGe2VvrHWDfxfMwhReyD": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BnmBMRuqUVWwy34fd3RzdaCUVwTJ13RWVKbv28xCHHxM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BooGuFS8shUFKe97HQ7asnhAGpeMVn1CE6irXjEUR3kt": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BpcAYeCVRW5hZTqceWpmL1y1JW4FGDjULddboNPffkX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BvYEuz9QiS2oajigRwME4FaCFM1vNMkGngydUYUWGvim": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C1By2EcqsTjahkfPXwi5byh47bDUKvMDSgv9WWgsgtoj": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C7E494LdM34VEmvYZ9ogiwqush1NfcVyPt81vXZr3n4N": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CDDbUovCKvscKYNorHBBk4baNzsGABfU8uyhGM4F2w3z": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CS2iSY2Gr4ndbVB16HENEbFiCzp5wjJiBizQnUx6sVSz": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CS5FtZbpwaZyPWYBpnrNtxJL4AzxojGXA5dKSX3xWvA9": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CZWDzgPfDonqwE77DmqULELdesvVASPjzkc579Q5yR31": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CbTz7V93S7oyyTWB9VdDccGhZrSvVLsjBMFtiugfiVNz": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CfNNFXfD6tsC7fFPMbQ9RpSHZK2WrVM8vNQHQCP6NZiX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CjUYZz9HedxHoka7HFy8yyuAkftoMUtc7UqsXotbucq3": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CnCjqTF1euAkwVoSUxnbtcRGYsipuug156UUQmpXdx2p": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CpiygGSSEMZs2PPmeDP1rN9SAhNpkodYtWVfhpvp31YU": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CyhKeUzNPZf1vG2B9UhZye3KN2byxcjsW1bBaLC3NV28": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D3BzR49SGVZeT17Q9YwE39frG7tpRM3zeZCbvsVnhsXV": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DHEoSvkLyLkujLf4oEFD5RjrwHTQ4YYm7YH97XdbKKZ1": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DKJwhGxLLrz5z4ZKriVFYD5DzNpe83wizJMJjW6TGzHJ": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DMHif649eLJJcBTvv4g3NsNYKLD6hGT5Bi3o7HTmvL3z": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DXa73ommYpN9UDJ55VEbEaKGZoiRW88Bp8GsMizdfZxb": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DdkbU9dG5VRssNfgf6FZhYmqJZ77bhq29aukv5BQdjr5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Djf2cj2cgBwmL5RqCcTtFyD4oQU6e7C5nqjFR1WMr4j1": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DpzL4LLSEkHg14WAC61Ru5Ccb2GHGKjQCmsEKCLExgVN": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DrvYed3mUZVrQGiVkJYZTzf7mBEopZ25mJvGPHpy9XDE": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Ds6sj9BrvZzML4FkhVqnkptFk9CDPW4kZwfF6YstD1PR": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DuPeW2s5SCwS81gy8PCHhUfQmisDZyo74cwMmfLXnU6T": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E9wP2jSq9bwgecRwn4euKNvcMgYYfPgAX4JLJWdaMAXs": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EBaBcX4Bb8bUXYVMp3ZFeNGYGgyMgzn7BQTizEzBk1Hi": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EGSLFDydSk2FGxSmyA6si24JN4DG2HG7S96pKFVv78gu": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EMCCdbXBm6c3wYmFstqm4vVXLxgZBcYYYuaHiWr56V7V": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ENYvSx7vCi2NdCrju9JF6Hw3kaXafTBuvRfwNYCh7aQr": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ERRjNqdhcQZqcqb16CBqAEdkR7gh5Z5xhyoCxNh6M9Bx": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EU1MuSUBVLa1cVJq53VaMwhRySvrQsc4NxpuQeDnAGSs": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EXTJK6xL1orH6vuDqnR27RgSPFky81ftCMzyvAKtuhV4": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EY6yZdMegZLmbhf6aCMiBtoDwxbqSVZeKQpJ5S4xYFYN": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Eb9YzhUybcFeFDMabMb9pqPHp8aaf7kYyta1Xmpzbrw9": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EhoxscwiVQwL3itovkLGaVBQV8hZofHceF4Rh6Cn87BJ": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EjGuWPXpTmMzfaPPS6bRDnGFvSEjyB8Uj12nVybQsVw1": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Esv2JRpoM1yAzR7RZTHQ46bSj8u3k2kjCKnjABT4TX6v": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EygU7ooAt3w6uKEtNhGjoya423osFZpwobVVgwohPp1p": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EynvEKh6X6UzfxjwKipDe41ibH1iCwXpAq5LNnC5TbTq": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F21fr9sT7aEGEZYuvGNcXYwPEVsavA5zahXafCG7P8vD": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F6jH3MeYmLFWu3TpoMCbCtJZCwWbh8SasUREq2JpjTCk": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FBSMeydC3EvtYn9QwLwwzTKKnTpkMw2YSMkdm5bogc4P": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FMFFaE8Cv1X8cHbn51HwQVdpvwKfwqVDJ4TTMERZRFLr": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FX1goqhYj79Cac63VjH7JDGtznb8z1UJ4SzPXvBtaD1v": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FZx75AYGt8jyhWYfNQQKmwr4x1ScEQupa4jx34gjx1Q5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FfYfX83d2YQQ3YrdRed6nMmoyNGqWFp8RXhLbtmjUboB": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FiAtoGHPWgfU9EVLgN9nS8mGu6oMnUACLLkRBYPv4YLV": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FkinPoBh5ruuLYWV3riWjDnX8krfiGmgM7rRxZjGK9os": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FtNuGhbArMMCtdP5cSi7tRWfYjrrvjhLb9PNWYB4EaFe": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Fthkw9SkNPY1Xmri9rdVijTn35SotXxi8ZsGaLdKCJKX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Fu9e6SwmrZ835MaJMbskRdZyJN6HrEvCyrCLWcpFH554": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FuJMErPjk5PBG964fmqpjEez4tynaWnxuv9FuV2tpm5s": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Fzm9hyEqbgBjYLqKynuaMXTTnjQbY324s6uo4rYCLYxS": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GBNBTVzcbBeS2qVrq77GbJCyinJpYRkHpivPhEourbkr": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GE8DgQwZ5imoVSth3VML4Jz79HeaTmn3azuKc1Aq5UZD": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GMYfdo9VsP6u9dhLSzVYvqY9MPgVwCVR5k8af1hE9uE7": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GTwNxojpdB7fULEUJU8vnbAu6cFDhA5QgVXnm1rRU6vV": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GcvQGUif1yxHL88AEcQsr3Bpy982UPnjiwDy75J9NVfK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GkXgbzRzvV81n5JWqrKaofLE3j46jJd4rQsMv49N2YXi": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gp3fhbKXRN3dbpxqVTT6jfn9dMaotRWFLGiQXP5bccop": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GsvyDd1Q4KtYR5au5ZDMCUCUoaGva6Tf3y4dKNw7Mzue": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GzW3zHaV2hHkgPCbFGPSfj6S8s83x5BjKofctzRvydxK": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gzj5dyYibBhdAYn8SbKyxiubFntjnwaYE68S9krEou7N": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HCVSreXovej2aYqbQRpcPNpNna8f9METy4GtJArzp5WX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HG4d5eSAtJ5Y1nqGSV1NKTFHNSMCtbTLJfe1YZPboupd": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HJYavJTfKkpZZviLKXUzf1DdQhtFp36zUSXt8dcABsoK": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HSv4943bjCYGfmXbAt5U7cHxJxqwsPQ1S1YkEAiuFVXX": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HVn2qFAJ3mVEQobmrzFeev75oPVTXv3tivapfqCPUyM4": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HaoAefW3FEBfwQaLA4oK1VjUyhxQnoWR1CHAux6AGoRP": [
+      "SYN_0014",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HjCj3XN5gzFF6uNjZ5i3i5RoQsZ4W8KvCjtwUtb7FMGY": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HxctqAAmtM5X1R6S2MTock5Y59Y6SJCfzCSjkvSrHFVM": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J7RR87FbBQbavQDVH8A3ETsZ7D53kPLBnhaesdmo2yF3": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J96rCvJCefXFH6THjdBUFfaFsLNxpjgPRW1q6RWJLzQf": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JiweNCn16UgVNHL9CMMwGubUvYZiwPMoaoiwef37H3N": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JryKSrUUxpP2Vyv7DEmTyQTM49JetTYeyhQZNAfgEHY": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Ksmi3Y1XQ9tzM3gVHXHVchPeRXNQVn6zd4NQD5vWQ7E": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Uab91R6KsEGFPo1H4MaKU28McaxKtSMTJtYWV8ohzdU": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "WTrJodv4zenCuzWk7Bgb6BdEDs6YJTuYBE7Y7zJGxjw": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "gWEoxRTLDAUDRSZTdbRSiPLCvDAWfKMJTCw9V43r6f5": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "gs4kHNp6SwyMg87uYonxXYU6s8eAYioozemJiHYWSG7": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ijdKvLeFsGRyZdHn9Aakso8w2yS8xvmMYC6VeRvEM3Y": [
+      "SYN_0014",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2DgdHMBYzrDQnEDUS9TPFuNFV2LgQYjEMN7G9QoD1uoz": [
+      "SYN_0015",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2F6p8TXy3DXDx8zygmMJXXvpCJVBPznq9jaqbNVQpT18": [
+      "SYN_0015",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2FpGnavry6PsRwgnnUjbwkAKzrHiyjcbNXECUJZQAUSe": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2Hg1mpMHbknSCuNXLjAgUt8rqDvLictEJexXzUbShM2a": [
+      "SYN_0015",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2Vzc3tXriC6zko4pQj9BKLxVVaR3yTrS4phBxdUFNZ27": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3dKrop1FXwcZjQFg1mSCJGYqzaF3Jmi6K9RYPo88bFtM": [
+      "SYN_0015",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4joef6V5gtn96yksRFMXNbZkXS2RNsrGHuSwFjvoobDB": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "58eViUGLdM976io2T2Y1ix65GW5QYyy7z8ig8g5Lcsyp": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5DQyHErihP3FHBaDNqXGaLaAdPPivoYw9FtND2aS3X7R": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5sM9jR55bKvZ8V5prCmXMRfZf25zNJRkP2ebewGxLs1j": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6frCVcbVtz7nF9yDdjJbehr3MC2JCTwuEFazPF93NYdc": [
+      "SYN_0015",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7NLyXFc2PfHFdR1K81ZGZ6S7RK8NCXGFC1XpDWzuTuTX": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7tcxMCpnvHm3GY1ZsriG38Hx7F6ZBNvkjx8mTUUMDmCk": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8Mb3anJ8YKY2a78LmfScsGXEqJUhpwWNgvbb6fTsJ3qz": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ANCfZmeWpxswXEudCwJPeT7dCHEC7rqhSHCpfn7dErUi": [
+      "SYN_0015",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2QfimXeLRX7t9enWekZQZN3tL4q6HuY11Y95RxZqyJf4": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2zrqyXqJdTWoHVuUCq9oeZw7pUkWz2PAAmrPbpFhdtB2": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4ph3GLC93XuYpHEni1jaGRqRe99WiZjygRJsJxTobXmc": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5DqPcxEJvmZ5FYaTL8SUdhgNLd8W4ErtR5U8132CDRFU": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5K1Tz4iLEghVygjpmaeotTgc2zoeMiCHZMBCoFGb8uGx": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6FnxsbWA5tJpLnjsNiNpfxTrevUfF3WEGLvD4rpkAjwW": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6WHw2kBnxGA7E3zXa2jNW9L8ETidRfWW7A1XFsjRBAt6": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7BtiofC9a9J3B46oC7kKCt5CVLG8uTke6UgWiRugJcyP": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "824qZgjwsVJ6TeRxhumiwCS5ERdSbkNpGh211TEhS4Nw": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "84iMbawVppg3VLpwTvyRpMvmDAeE6my8Tp4C1T3RXUu4": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8FEXHUchDHDn4DErQ3Yb7iHacDMCiWAximt54m7asvWY": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "925k1K2xYPoheUJXStJXM1KKvTQVc3Wf6X9Jd4ujT9HL": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "95qPgthqYHB6svvPDkup6PyvWovi8h4XEBdVuYEmMjYD": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AcvcYSXepn246zyKhHHutHbqeGAEhMiRemiiCQK2hhHs": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Ahz951h1i91DySxjWP8v3YX4GN3yE5ExLnN7BbeJN3mJ": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B67NqKwbyuxKSkx4vqXMxjsxFhbPNBNuHrUJccBeZudF": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BHEWrKDfUpYQv4C6i5yfH51DYYChjpAvMb87unk9t3CT": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BHMhD1dXLf3TFdsQnFcLyS4mDE2bYVJaLofS7aBMqEfN": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BMpc36EXJKbePWbW5ETFZon4dJmdZJBJWLTie3WXCXnr": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CfszzghibZoHCZE6dzQmsW7TQYVWX3qSFuzca8eyXi7S": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DP6EVdXU2tUQ5M4enY7eZ7DWSzjz4PRo3M1j2grBhRB1": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DRM1NoowhNNB7xBp8Kvm19H2LkXd1JR1anbCXNGUc64d": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EFMeBScjctNweuTs89Nt2TxmemF77pZMqz8JFJSvz9zi": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F3yiPMP1SHoa8r3yoJmatPFGBn5Nxky3CXTZquY13jGv": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FoKKZKBfzhHHWtxGPmco5UsB9qEqSMmiYzPAjXUuDsBB": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GKciZfDDRyNW2LGkRN3ygRPPkiJbSsKonWrfnruLxDzX": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GZCXm9y5YmTAdGFzxLFDn7D1s5apHVZ5BnxbjySDA5bU": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GwA1cxjvp6Zpv3zHBJXBVPWAHoeTNj74XSrpadgtPj59": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HPd3RVEarDBUBBLv8Ut7h1N52CuPEWUmK1A4eogxqwAY": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HdVxyxmPzcudxJGEnhXBF9tbYfQ1dTpnG1PHzU3TrpEL": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HmywyQp5MtMHT5k59PXutjzqrMvC6vTWx5EP88dFiGek": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J9Q4VxcuF2msaKMTtp1EpY1qvg97s39Cwy4GrdKncoWR": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "X6Eq1E2q3BVCGQD2W1JZ7C9zZxz6mSPJKQZjUmLeDCN": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "bcXxndLJyQFQjqUbPzwawErqRN3SQJsgnsh1C2AVddx": [
+      "SYN_0016",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "cSysHvFSFycEZ7eQm1xbP3zmtyBngUst5JbfhuPZuoA": [
+      "SYN_0016",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5E46niQU1RsGFL49EK7zWyjPdbDTG8LBtWoHrX5qjrfe": [
+      "SYN_0017",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5wHfSGuAivLtHvyB9o7vW5ogkckw9WTcVj9KWpFU2RoD": [
+      "SYN_0017",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BGXMmd1L5K8Mp3QoWShr8jtZZ6DYgCMo7ymkPKd9oGpj": [
+      "SYN_0017",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Bo86Q61g8mbWWiw98nDLtKrpkR44HP13fWcJZtBW6t3g": [
+      "SYN_0017",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "GDj6WW7xrRv5mVDM7Yqmgv81cTr96pdv9iSaKf8EeHUV": [
+      "SYN_0017",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "28U7RcqyuF7oHzQhhF7x7NwHD1ySgMALHhKpedHnyx28": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2bRoascfGCKkRnyZLmzJh7cKpiD45zyEzUmg9XPZzueC": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3A1UtS6nxfLSgJYHYGMB2Siq19fLuR55vYmUMaVmKX8x": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4B1BvEgUvmccgnkMFCb4kbayK9d4wjpLxXWicZUWYwyW": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4WHe9uMhXW7H1NY4cHzcvceEqL2U29Cfa4aApyT9iB7g": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4kbtmYnfAizBRW79ZCqP1HxzJgiPs82QyY9EnkBYLp49": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "64NihhGuEo742JzdW9gSQsnL1soFQgjypjXJdobRBAkD": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7BVsMqCRoeEtvVeasYGrRhy83gHr5ZSJBnpV7QeCFQs4": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7Swt4Yk9NDiYJyeKuU4dXbwDdJHps56jSwuvZVZ7GFNw": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7t6NRUCKpN5bZsMM4jBEP6QZfq2tZjayNTgjcqgLFU1h": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8s927nFr7zjUGWk9Eok2pTckSAP2QLQUL5dzAeDhSJ98": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "951BnbC2pme1Dy8boZpduAFvhiUDUi1AvSveyx23ZaKs": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "98okVKCYfawAUGPzkf9oHcRsjUPyzksRxtcWscJgwXv8": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9nXqoijtGdaRPQuo13BL9jAicDnpsUhaoinyVEBRy98K": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AFco64WK8EFMbooesSssooeDaW7vCHjQN5FLCGxxnLMC": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "By1bgZJXRCT3MaArpsrq15Z9SEG9ptzZxD3mFosj7LjT": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CCYj2zEpW5Na32zvE2DVNeFzV8adhYsuuU4AHiKCgwEn": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Ccsf798bADSbPazBfKWNjwVYD83RVHNkMURj8nxderyP": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Ciw3UZYFaxnqDDvSNrYZ7DbDVoBdFVYjHGRmKCvz66Rs": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DJJk3Pc7PKW2wtUdFjf3518VYUK5bNuGtt7UZF2Gs9Fs": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E5sNJYXG6LV3C14Fb64Z9X1jTNMMW4EXKUuD5TuncQqE": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EJCKi9Kg2RhJkRReDFLBmW8dEheLtEgnA1f5PWGT1Eqd": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EjXDroDCcVDrygPxtgV1Dj374NE1ziRCpKbphVFpLCFQ": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "cwamJcXdrPgXX5Qn8dmA9B3ee6aUpW79yDwUcTTLCCx": [
+      "SYN_0018",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "nwYKGLSMcUXSjCHwkut5THUkbus4R9jMb6KNtzWnDkq": [
+      "SYN_0018",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "25e38FP89UMXicWEi9Pkw31kLPDntSBjCDqWcuPwdxPV": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2gQhGM13Cze4Mg5qCmNuUtaLSKRuCgKsLyyAHvSfrSEm": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3PUZ8VZgRtwEaN1uzqqbMK5LWNNq3bfv4FdKiXxFadxF": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3gnFBkQKygMWuZcmdT9aeNCUMcZSwAHxPPen3aQoZikL": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4jaH9rzjUFzPzP8rS7K8GxDk59ZSxrAptMkTbcVGS5BW": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8dBKrDAAuupJYUmmCH98LzyRDYBq9azdwdECwtWrjHsV": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8nyiUxrCVj6rZ54bf71WZEt288dqLB5Kr6tYcNgNCTEk": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8ou1px2avpzEnyqeefHjF8rb3jQ88JDUs6Tif7K82wBy": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9mB1kqCLfb4CvG8sWihkJBhZ7WREKQ9VdjFGvDmwJBgy": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "A2sQy7MNmxMJLMEQj96AxzEZXxWZ5LCi5TW1ggnsKRYE": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B1rq8KKBibRQbnCxPKAmjYhwUXTLrxiFWATADkqCQQDE": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BXVt2FYSHpF3YvuYQbJcEH71bWB7bRtyJrqtDyCWW9yM": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Be1z9pAFrPZeYRoMAx3iGvnogKzV4R2ikuvNZSjvATbY": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Dsh2jyrdV7vq7XXMGoYtNdqxc3gb4M4LDb3QUW3b6riJ": [
+      "SYN_0019",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FvysZGzSHGQnfrcsangfq3m7v1a9DsntKmoHqPo7ZgDF": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "H8k33YqJ7Utz3sdpiscHqqgNyA98BpyNTfNPmnvnbjgm": [
+      "SYN_0019",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4Pu8QAnKnQjSKdEakKgz9ffVh9Ww9CmCZmjJTVBzdycZ": [
+      "SYN_0020",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "8afvTnuX5eP3fxEEdWeLwGFUDUpJcZNm4Ya4Bo3cchd9": [
+      "SYN_0020",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "951wq3qDowjKHaycrNaiRB5WpovYVKXnqhnrcKPh46zt": [
+      "SYN_0020",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "D8bZvsrRqisg7Y14qcQaAnB5ozYe85zp1QQm78DD3UoW": [
+      "SYN_0020",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "EEuYM2sBFeWrx6VNZAzsyUs5N2NaVHMs25UDCQrWBAg2": [
+      "SYN_0020",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "EsKcxpczEVtM3SFmhQiinN7B7WjxH7DxnpgLu2jghSHD": [
+      "SYN_0020",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "FQPXfscBteX78JEH4QDTk4jpELTEFN5z49LxBdJ9f7q4": [
+      "SYN_0020",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "G9gGBJYCKfW2AV7koW3hqLMrKUMJc3tf3uxHe9SjU5J8": [
+      "SYN_0020",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "GvE6nrjz6Ya9aZvgpU4D5HteWFHpDfKP6k3eCArwBjP7": [
+      "SYN_0020",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "HwqhztM1ddZQwhUtqtX1RYrbNRR6jbsekSfTpWvBnpuN": [
+      "SYN_0020",
+      "SPL_DUMPER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "rvFszU1NFXxPEkidVmWSGAKZvJWKFDjhqwMRqh8YCHh": [
+      "SYN_0020",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "4NAj8LNSAZe956xFpUA6SEHAbdbLSY4btFdti6GuvChw": [
+      "SYN_0021",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Bvo9GECAJUFG4qbiosZS7ds8Ntru5jFdCGfZBkmyw2hL": [
+      "SYN_0021",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CJ24XibGP6GfF7kvokmZhSw4BNBXAC74gu8De9qJNms6": [
+      "SYN_0021",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E2nzSiQJTQLVJPmdvLXVondurZCNDirNhx8tnkk915MH": [
+      "SYN_0021",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3r5nyEihDLimdtTVDumwKLinGcxD4913dgt4RmWdM86Y": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4FMoVKxDXStGek6wKvHysGcytidewmde2YQ3j5zC6GGZ": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4XJSqS6g1TsahLvMdpxcYJZqj1mSmPF7r6GSHn3MWTJy": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4pxb31CAPMhojNVCB4Tac4yrTvwwWqTrbm8HZzVqah3q": [
+      "SYN_0022",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6GrVLJrai4TdxusKWiBh9K3XjjtgYDVdii5HYB4dA1Yr": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6ZqXfUiyN9JpTG94omb9g1SckKnf6RSAW8pu8Dg41JG3": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6bXg86MEUV7ZrjNS4QPLq3nrKVZsyPJg5ivwuE4otqUb": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8UeS5Hm4cR1QkPKEysmcsaKjDhFWAHSvBVD8pT1jJJnV": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8mhpM5gVvM3R4WnYzR9cddJVuCE8ShnUvMMuLSQCHeVR": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9Uwa8DZ9ZoXtW4Ca8qhKFBzT3sXkpwUjCUQ6BU4JTd8M": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B3vXCcu6devC9ud33NGqKgcK4dfm8XCwbY8w3vyWiwJz": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Cr2gqCxFxd9VkkLjgecJRuAN2qJqsP2jUHrX68P5232w": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DvWpEE6TZZTSY6VaJ1t2vH22Gk2sHEdhBjdrbgGSZrC4": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "En6BUEECLFtTwaQM6zr2vGs2d67TFyTVuHdWggcARapY": [
+      "SYN_0022",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GC581JHvKmYUnWcsxs23WG7aP8WqsiZjrLvb18P9EmWQ": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "hWGnzL3nnNvXcJrJXPEUebB8tabmAXRcPGvMATP8xLS": [
+      "SYN_0022",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3RwVQYivEeNpNuRNZLuKcERo72PzjBb8rt2a9LQo6AJS": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "3bpGCAbUZyJvaxfjZYk4J56AV16tgqUJXhB9N3adibiS": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "46UpD3RThQSqtmy9EvKGMUZWpgg6f6uNBhA1crATZzEu": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "4oQ5vZiFRh2j6yRUn8NKkUZUnD6N3MW1yD4H5ZU99qBy": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "57PgX6eSvvRVeLc3jARNiSs28XJJG7UxKVN4aEPU12aU": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6iX1AJFzE7YS4ofoGE95zyRjqRWMVi39zZQGADn8t7Et": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6oL88sUkMkkFLqqRem8o8yqoYZ39tSKrufQgYeL1PRMp": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "6uGxVZqGeKUfvqGMLc1oNdEWAiGr9mCsaGu4G8L27Wkw": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7kAZge3oyzFevcbSP1Qpkff6vQLFL5s7k75A9zGTbBED": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7pf37efC9hQMRB86o5QXFoWeBgQFWqp67Hez6ST1NEnA": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "7qbdBA5SHVmihfSDk2dEcGwzKZNUJJ8QgCxkMEa3omcQ": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "84kxbhuxGgxZKde43phQBWRkF9S5pFCtyrHvhTgmNTup": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "8nEnGNc9YBGBL1Phek4w7bnaRQ9mfd4GmW8F3Q7A1eNk": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "8p9M1oodTs5aVK3Ahvus1Xjy29z2Q3Ecscfie49M7uX2": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "9Ki3NhFAfYk41eZLxUFWnroHvecpyZoj4bxUqyo8GFUs": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "9dc1QpQAc9q34PpUHq8qehQYNHcSGDtzvMjVnb3CLUTW": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "BsjCGTPKvjKhXA3nT9ZW3h6YQizBodndhRR3yWWQqAMt": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "E58S5whg1YxcuF8FrQB5Fm77tKU5TYWMdbgHA3eAvyu3": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "Ed7ptUqEc4opuB7HaGSSQSnT5dnUJkUa2tmhkK48n53C": [
+      "SYN_0023",
+      "BURNER_DEV",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "G58u4smVcWCT3YP5qJxtzG19Y1x46h1NLhP1LYY6NQTK": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "aUUQokVC8jfX8NBa5Y929nX4vHy7F45JxHyhbKErfY2": [
+      "SYN_0023",
+      "BUNDLER_BRIDGE",
+      "CONDITIONAL_WHITELIST_MM_SYNDICATE"
+    ],
+    "5eTJcTgcoB8qKRsGDdd6CsPZhUUZ5vpSMnd5RVgCmHTg": [
+      "SYN_0024",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6Z1E1Ne2BUu4s1LNYgoJMJzB5TkcvVTBfbY42FzFkqf1": [
+      "SYN_0024",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GcJKaQupWGf94gBehkBRzgDdVF3kK7RwkK7qzRP9AcGz": [
+      "SYN_0024",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "32YN3Qm8pNS9pq6mrgW7n8xLNAkCEwBcyZAMZcEvjCHL": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "36A6mEN5rYJdVTb6fMqVvG6ez8g2mTYdr1omWcQ1kDKG": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4E1dPuANEBaAjs4UzodhN9TsWrsjuccLA9cjaUCYiAnj": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4Gik2qph3HmWxVnS3Nz5CXnGFbsh7TYfzmpqxU3p4i6G": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4YZ4GGr1MrRuJhCZy7sqm99Q5DWaRpMqTCZVef9u8cjq": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5rTTKPSqtPMrtq9jA6WzTW6qt6pwMAYUeBZg8ECwpqpV": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5td54McCjk3BfMCGWaZGhi4X1FuA2vViZrEaeLPssNmA": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9PDoDdKzVinWmgCx2LfvWCcMNRAX4BNMR4k1x615RwfJ": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9Q27kHAzwH793kXV86QuBpTVXjLbHmHjQa487o7AcU1A": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9cdZg6xR4c9kZiqKSzqjn4QHCXNQuC9HEWBzzMJ3mzqw": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AkdyLSqHEkRVj5nfZGnmQFvXNTuEMAeximRgdin4vxg9": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C5EMTGGE87SqLyuvhShLDMj2jUBwqBLJAZF6ybK8Jyqw": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CiAaKzXjbmAr14Siqboat68H3hCSfLntgtZTkaXj9xU9": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E2uecZA1H7fboFybvGWYPWxC728f6yPFJNWZdW9j7sPY": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EZCSFUxCas9oUvSE6ysbQhi4q18TVH7zc4CgfavCYe82": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GhWLD8vukvCDVVhh7Z1aSC3yqN8Y3y6sqp8mJcgc2znj": [
+      "SYN_0025",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gp8wCHQDVNtPowckKVGvqkJSCTnjj2aRAPrQxjRWeNpb": [
+      "SYN_0025",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2x2zJvqNcaZKcr7b5HgUAY2wnhuQdQNPrnEUh23WcLAm": [
+      "SYN_0026",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "314shiBef4rBdNNxMKdMYWERpzFFBgfH5amdFKuUiqML": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "349K8FQpcnZgMtQBHgkyE897ryX23tudobKKG5ApK84C": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4sedVwH7SLbDh4RxcwZQvRdL9jqa5AkuofZMtSWZEnvf": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5UUC3ehhekAyNkQmLirEvvP2cK9RGAehbRoQVYFzkM6K": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5ybxxmpdgopo5coDDeEGYs67EwNR4qphJWBXUybJBnu5": [
+      "SYN_0026",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5zPSxMLcbdo8pgsEkq1yccAimcWZWeBcUs7Uabixruwq": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6fe2oBmFJ9mnSmVwou6CnkqeGvdJcUiwGBenGZZD5Dce": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7avJF9b9BxHw5N3zKE1uxnoPbB9GC9To279yL22aWzCD": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8Es4YGF8DPRePVpDtSz7GVm5YqndT61FpV339Wj2NKH9": [
+      "SYN_0026",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8dsKdnYufwC5NfigyMRf5ER4ugqaFd3PfYJf4RWUnhKh": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8rhgQ3RQxddti8u2JNoQ9XyEeoEgd6JNnY6RQaHvXynE": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9RfUHPsdKx1eU8Y4EiDFHkzv8psfmLLcNhFa2Yk9mWcx": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9fEHGGiGCHiyvMFYrz53DBB7yf9ftfD7JMvbBxaDxU7f": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AE4K13Uk57gwrqRAwcvCbBtnvsD4ZmyVLfRfVgznqC5f": [
+      "SYN_0026",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BDPYANfdtNgmGj8L49zR5UL9b2faowVHvyfRKnoBdNb8": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C2x7jEembG68fz8UvM7FpVT3ZEDESoVYUHUz8gxJ7uyN": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DC99qH3jXiq5pPWQd6PjjJcCxTV593s58CLPxWGpEywt": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DankbcqLYtJbMgL6MF4DJCSAk5HPWAkYFUq5HqFRaDan": [
+      "SYN_0026",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "E7xJZe2cgAUyp9iBCXji9Ue9oTSxRxTe5ErR4zGmZFF2": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EhmiA6pD65mwaRUbEwf9m4wWFNssurD5xoPTCqZzSaZr": [
+      "SYN_0026",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EwMz8cE1H7JPkzo26YJfWvSJexr6d9Yr7A1cUYrqa2Yz": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "F65c6yabk6nWwsum4R9b9cQf2V4V4tC5qBxCq4e7cKMG": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FBVuihUwpnztz42MdWYqXLP2t9yHJ86jVNHrEkHiW1Fv": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FhP5HXUAmqzpDwufDTK5xAXYFPrd6qLxVfahy5puUo4o": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HmqQqPJQcRZYYZDFjbpot4zsDcvxRYsoavRKKFQDLGgr": [
+      "SYN_0026",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "32c98v14Nbkrq7DRzHgtGfF2A1pmLuVAnumXdQxBSBoG": [
+      "SYN_0027",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4iKYbe2EMdPRmhvk1jL4sK2qwUoaggBq1xcGwgmXGXyq": [
+      "SYN_0027",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7np5Aeun4qkCohbkAd134hTQQeU84VYECrQB1ZoydP5L": [
+      "SYN_0027",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ALgnJb4UbSArUkBembwGUPfBGAbodjU3vUzi5EvKGfiH": [
+      "SYN_0027",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HryAK5M5ZLsybGX3YVuUa8NzEeYVBhSTnDi1oW43HBo6": [
+      "SYN_0027",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "39UFhod8p2bg9ezZPWh8rScG1T9TZkyWytya1cZHi6kK": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "43reoQjz67rzbUvmVomhVoMVyPKzrFrBs4cn3s4Kb8Kx": [
+      "SYN_0028",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4KYvhV9rpUtemcNnra6Ccqf6cAARQCNc1cqbZMgGyrA7": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4LwN8BC54iNyP2dcjd7xKJPDtTUzYZQv4NSVKwzhv3qt": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4eoBWyU6EZ79ZK8THyQb6AFw5BeEXWwF39hg8n8qxQSC": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4ppNMTGYnZv6NYHCWRgSKtLSnCBrTXmWPkSesLxtFTmL": [
+      "SYN_0028",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8oH3mqcWN5aJ6qB3J86SmJoDCywT7qPPhr5CiUp7ANU7": [
+      "SYN_0028",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AXcP54ZUN1gL7J685vNonC75po3c9de8ZgxCyGreMf26": [
+      "SYN_0028",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CbafiV7sJf5vWq41bHxRMGon8yDtQmw6ixcFNERf9uwt": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Cxf49Gy16Aq11xQKkQ4ffzUTMUffQc83JdyaA9MP7WER": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "D5gLMXBpxpzZqDMymKZ7C6kXFvCkajk7BfcwgXzNsVED": [
+      "SYN_0028",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FbuAYnVivdA6qLwjap5MtckTxnyJz9gkQhcdrDpxZANT": [
+      "SYN_0028",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2CDJRnG4hca5zAfcqEuAyKmViLULBgbH3jkWSbtJoYLi": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "4sVmHwSFSE78ZWR2cmPaAwVRqXtpThCE3E3d5t2SXZ6b": [
+      "SYN_0029",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9UuiKzMYUxf8JowtbAC9cRxvxvbRf1kjeZWwnk4Mfjxd": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9Xp4N6DaSHn6svzgqCKVAevBjv1iAYgH3oHFWgCHK4VU": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9qWqBHkU6Buh97RgojcDUmffc2PSSHa8FsePry8B1GWY": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "AS2F1csdDx5nJQAjrsfe54S4XGdXJEMFuEzKiPTNTzQs": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BYy1b7Y5EaYcxHbWSQKPK6cNhBsTfZQ2czxHJRfVtEHj": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BzMoUqqMzVvexxGZQFbLmr2UGtucxFy1gn2WYHjKLWk3": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "EAobRzUcNcqWSzDgr3sJALWdy9GtLZRyrBb5QHww6aen": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Ej8RkYDn2H1f5ZKK7wdcDRKfMsdJyCkenmi17uHztmSh": [
+      "SYN_0029",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "G2GtZhWKzRFodCnbhBkax7KdLKhMjQTvi7thofaN1kok": [
+      "SYN_0029",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5Nx3Kgo9D95Uz33auLYTkxGtVLKA8zfHVDM1AN7G27eq": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5z2xjoCPCeU5rYMxieBnfypGHHxKz2ZRiQdUoQKQSB7N": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "68WnWY5PbsTLWEG188NiBTZFV8GAqAA3vXokV1ugzGCq": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "73cKPD4JSwWExruwFU5LWiHwdLPt72TTScDELiD8bqwn": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9JhbsjpSQJVGst9aWhuR7MEJLwYaTSWHYNHWLTGwm51j": [
+      "SYN_0030",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CUNTsD6SU82A66jjfUgKQTvJx47SFDEGcaoJPChity7F": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DR6pLowcxUWJAvab9U1ihqQUN13nQhys3KApxHH9B7FV": [
+      "SYN_0030",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HAccWCPTDh8CSDyJsJ5GH7amnqyHRdxJjjstLNA8oZJN": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J1qRZ7TtjTDFQvvZN1Ki94idKgvtT1V3CMcWMbLS6zbK": [
+      "SYN_0030",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "26tMszyxnX1A73fu3RBwpChjhEcfnBPjtcd3uo3HBk5F": [
+      "SYN_0031",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8R4pFDThLBrHKVMGEUszVecr2F8KJKT2gLmL93Jf7W6P": [
+      "SYN_0031",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EM61ZEm3Q7Lzug1FwhbGoLzqPsxaH2oSgtf9x74ud4Bf": [
+      "SYN_0031",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EQfY5ZrVa1cyaJL5zTruNXJePEeWL5LECC7eTLp5V4Zu": [
+      "SYN_0031",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4fZFcK8ms3bFMpo1ACzEUz8bH741fQW4zhAMGd5yZMHu": [
+      "SYN_0032",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4ruf9Nyxw69vEWN6bN5uehEEijBr9jEMeAvY2RmcEUdc": [
+      "SYN_0032",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7Nk2KGX2sibAaJFepfyzmaiQPtKzmugVQvFiWgKWb98": [
+      "SYN_0032",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Cep3z8xWb9BSvNp5oPbgLu6nuEJ5CvcFvNTNethg7Vpf": [
+      "SYN_0032",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4CHqKaYUobbCuXMoBripa2BdXjNwohReJGBsB4yfyWsi": [
+      "SYN_0033",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DqeVuNmymZEqzNQmFUvMGAL6xaB49TN7yCmx3h3FpYaK": [
+      "SYN_0033",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EUA3BRvTAWPKEcxhm7tCEppuNoevSBMCfKLaXAiAPNKA": [
+      "SYN_0033",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J4o3bqXKr5joKtmhD573swDDCeK8m341DcPFba1xJ8HB": [
+      "SYN_0033",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6B3dqMg87iuHUq21DzkEGvhm3LKfxryWdy8ULhmpq6GL": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9BzxoBgX4d9zSXaUpdnnbWkcGxfo3M3vipKV3zZtVqv1": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "AR6q1zx7WDARrHLDWZRzi9TL4bN1ZWYhf4Qx4NfUpwZZ": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BmnyGL3vpDQBXCfKAF8PuVWy44bjtQ9ZvkpoAK3XGfTj": [
+      "SYN_0034",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "C7UByYgUHUkGPAZxJ3GKVo3oTdnjF3WwcU13Vq94aSkX": [
+      "SYN_0034",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "CzRNV3MUfBPuVakdnEsDR68RgXtWnQ5HZxu3kX9ioJBR": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HVM33jghRtEgqEqA6q9tEqt6FZ6Uhr6AXjiR9qUDopwv": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "QpyNDsjxuPYRCW3kjt684Unap1kqHjG7iRkQtWnqEWb": [
+      "SYN_0034",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6DjUJBBgkp3mp1d6D8b8bwgmkEnmoP5Yx8DpQQHaFkVD": [
+      "SYN_0035",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "A4aEguXcTf1Denbh4wzj1GXhoCx2QJx2DNUP7pjJgzUX": [
+      "SYN_0035",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HibsASTeZGGKSA8CZMpyTzLqgrJRx9Lkg3VsNY71dub": [
+      "SYN_0035",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "1it1Fs7jUe8bseXHN46EQNqFRac6MJHe7UDV62A9Tk5": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2jJ6i3VgHiLNniJCnuSmWPhiXj95XrDxHsyVDAADqgJ6": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2jWdTrRDApobGsV4Pf2s4YHXRc8RHJk53gWe2T6y1enU": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2kkiezCPw8V3jj69unYfewdcsaUYfWmVj3CQJtXeeZY2": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3T5jGLSV9PRsoCVyL35xmjCu8SJJ3AuQ3JUbU2GEaCyE": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3hh2uYgNRHyRCosXR81W7qiyWKJjvSfwoQSw5at8qPLK": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6Y2vmyNqp24EoUPQFz4SpjvYnTGE2ngYryKmSJ1Bd1RN": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7yDjBDaoH3GUfFBB8e5MnzCde5ZfusA6LcU6uApgiRg6": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9AANFHGE2V5nW7mz9UsG8gd4CoDtxw7rMym1UGy8NMrX": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ABxDhNDX5grvuoahVRKQFDQoePWmft6LSgHfM9Fj1CeN": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Aiey2Zhtv8MYKFP6MZDGZWXUQM3PZjcuTxiTjKpLv6R6": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B7TaGgDxm1xUNspUeNHwwtpURqwnDc33TNyRRnThPPL": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DsGJkPzFEQZuwy7JjZzPcJEyEfdC6StV7rarXG4ftRSA": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FtkSfY6gmaysanf9R9g1sZDUyvRgJTdDXKaWVhmumtBL": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GEyAg5i3s5BR5wvewPR8TA377oEzyFzfsawpeYgmJi4f": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GKHD4c9G2mvVJ3jQoaW4YzKxKxW6G3Fdq2uK4qEWTwpr": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GqRGBD6cLDdjvno7T7u6Cjw7rGNtxJJ6r7khe3KguqyP": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GzVAX8jb4Gj6WAwxYLgbCwJQVBi6PrmFiuyMgU8MyC1s": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "H1Q9uYYu6KPgWDeGoZUZNiUH9kVisRWCDRau4K3pCpw4": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HGi1zxtvDq2dWAEFMcFSSCtMomoa7T1o55saNXsfAkST": [
+      "SYN_0036",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "yLBsGZsB1jwLo1SY7unUR5zLnj9TugTcV219rJsxqY9": [
+      "SYN_0036",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2griikJDBj2uJnjZ47s86tRn1XVTrLu2hMGS5UZto4sf": [
+      "SYN_0037",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "ARB8KYfnnUwhEa8HFwWkdJrkas1vQeHUYRaW3gCr1wKx": [
+      "SYN_0037",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Dn2GsPEpq1XpjbTfzcaH6v84LcoNsNy2KWh8igd4zMpJ": [
+      "SYN_0037",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "GCyWnNMMmWVbU31f6VPTa6mqfDvA7GusPwBS5n3a9b1C": [
+      "SYN_0037",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HRHo946xV96ejEJAyozTAf7LrsFNseYwLqzM6KxGYLZS": [
+      "SYN_0037",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "7xMCgZgsmdb3zt83ozXXnbq9kAAjW624chzTCXY37ENh": [
+      "SYN_0038",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "8e4tBATWBspw5pi5YsWtfuEYoJ8oHYFEMyT6QqpqdgLi": [
+      "SYN_0038",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9bzkq4JKZDyrXfq6ZZJP3bnRGi5Csb8uwx4hDKfbtAoC": [
+      "SYN_0038",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "FPXghzNgkNsJ8XSu1GhY4AykFYkmwjpBw5nsLjpvECxR": [
+      "SYN_0038",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5TL5wA8MhMnffrw8xfVvBiA1K4tHk2C3uFXZXxB248AT": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6Q4ctkHTXWErvzBfZZoaGVUWAiBTNU6HQQiUhNZPgX51": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8Xw9fTVbYsboN69nshdRCAvFSNe6P92UYBGrPvFN1QmG": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "B1bk88hHYGuC1uXex7v15hMGQJY775ZJ5rpKuK77Xb1R": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Crag19AAuPzQUscpWdEPmwiiqXGmDMyTishgDLJmZSHL": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DbHRm6P4xnZSTxKUfVetFPEXUg7m1CEthji3dEEfjgAY": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GCu3HxLsrB4N9ACyHNv34hkFBgXMr8b9n99yLherSe1": [
+      "SYN_0039",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GLCrhwi8SwZ4QTndzgvKmGbBuJa9YdzULNDLYWtSXkjY": [
+      "SYN_0039",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JBL2gJ775vM9R8TZLT84Uz76esPbCZkupua7nmSPXPZr": [
+      "SYN_0039",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2UdgfNSPcaTsxZJQG4B7nCigaDzpse1CzpKCUsjXh2F4": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3MVzFeHm3FhGSKX3kXpHNQb1SBRSAQdtxgcLKvSwf5g1": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3V2VG7UmQyjMSKeS8wDSZH7WabsUUwYZmiPgxYU5GJv6": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3yeh1ur4eSNyxWNM5zR7uSv22qh84CoVWPbZ9bPbRBqC": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "47NygnVAx1CugzoeVUZnW5HHhbUYMAHPx2eC3xhg999P": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4pLGJbp31xTBVfYupnUSU7e5JWojQHgqG1mXTGw2fuet": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "53DnQU1dJZNHfKBpv2Lhsd4EBGNpwsF4tS13Egc1m6Tv": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5Uo5xaZWptDPyiFri7Btsa7WS7syCV5xDSE9YvvCDsLg": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5Y5z7UeYuLPvgSmXL4PdZqNwJNtgw8qnHT92tLjUixVK": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5Zd2WcKeh1azA6CAhgZHz1rWhBs2qbXSyim32EpGXCgT": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5j2VdT1ee7FsZQPeyDd17Toqtjj7yzAPsk1b8GVQufWZ": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6dwCimw5fvvVDfNPVRPsfoWgHni9dYVdPjpKbvZHXZPK": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6mLm6tQd9Cnp9HB2weY28GsmF8vD5a7bPHmMc1NMGTnj": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7c79dgPCy7KLW65pUksf3kv78W6988EvvUxW7zosoS87": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8ptvshQRZPRaRQBSCRxhHwbJFr6ktyUQ1SATDCLijkBW": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BMfxjK2oJinrTiRrpa7tz5N625NgSuYCgV8wziqKzJbR": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CCKkKfAZRWFThEprYYPbJa9scNGQU6Dnc2FRwUNhcALi": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CaBwTwLyHCeaCa92w9MuNZWABwUWsy6okXRmJMps46aX": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CoSBdHyBnZA8uAeu3fJn1mByCK3qeX2q6mqUVTsagDDT": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DZr6QfbDjXi5DEa2mhMcGqneuybjQZENQdTz9utUcmXb": [
+      "SYN_0040",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DuvxhN1qrh9yWFBDPtpoW7UAi91RHW7VSEgwwyr41Kac": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EJFACZRsb413dRkbao53dvQtwDPAse93STuRVL3C3HX4": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Epd2LESztFWZjBmfWJjXSugdKUiXVX787NnQWbLjDdVb": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GSE63HjHRiJcKjgJKz2pKLPJdbAoHfGoDgQTe4PU5A95": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GVdrKKiBHtsPBNBH4fnrjsPdzxTxcwMUz2wQgHe8QHKE": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GYHqfniS9djeEjmQCtwf2KmNEs4zdzrU1LYF3KQPssXN": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gg2Mrhwfpj9y5hEm1p96KdzhdzApYu5jHfdi1KJgwBYZ": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GjwKkfVy6RznmWgMGwt7RNyyzdMJCVW6PUMaPGAWTH3q": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HmUt3Jn46j7c7ANdURmEyjSRj8i3Em6MhjQUi37PZ219": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "UN51vseetHgr66BoipwMXNgh5ZZjMxqWQ3xdcWKUezm": [
+      "SYN_0040",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "12diPEs7aEkGXAi7yfpb11A2GidiVWczwNkmxpu2BhuZ": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "12m2ceXJFx34EZ2zSNSeZngN7C3XMPiwF2NnzwjeaXtL": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "21GcZy8bZ75ZiidEdpdYKGjCZiNRaVBRhMC2n58KxLDT": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "21KheDvcgu8aw2FpAvp48Pj7fDDmNNVQMwqVgibWekMD": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "24mfbvTRSjLaF5c2nfJrtsLpHLk6Am6jryfdH1XcnRt8": [
+      "SYN_0041",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2zpfLYbtojC1LqbZ1aHHWhPVy82o2FPAgeZnqGXWZe2S": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "31xn6jPHHyiGjPuDwDnZNEkt1qris4opqjNFwEP1UpSm": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "392zdsiFZXF7nKeQ2a7wunbhWJ6qxYXgdrw1HdBrGdsY": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3N2kMgU52nC8QsjYdK9VCBUNLAJSCpXbcM4FxMiBZyX3": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3yCiK9KgYaHdbfAZxvJc8JeUV2fwk9QPzmxYq6VwqZ2J": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4ZywyzEzB9bBN3pKmq9FdNyoX2fWdV94ux3KDt7Qbui3": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4fLNxjYeE58M3u7b4LVBrYjiEWMdyox5we31g7sMj3tv": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "58Yy9T86syz2RduiN2mvMipQYSj5ownoct9ipvBcowt": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "64rb568HJAziwALLJ78a1yvPtLGcoC8SLLVaJkP4eo3d": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6jCcEeFuMz7Q5jfAggtTQeeA2RDoCTwxvL6KRnDHmx1q": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "76t3cQsttgKNmf7djcAPHJryXFkS8Fp8P5shLH3Tit6G": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7AMwJQPYir5jAN4ksNg6rUajvNSkL2e4xs2DGJb1BXGD": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7hbihgf1myV3DE6PAhBz3ytvnBTV7MZXcsFgsBY6oo2W": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7tikqHTrNBQBGPEJzecY3ZBmsuwAPBhQEybZF1F38a9p": [
+      "SYN_0041",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "866SrsMfwKsErATZDCLAPbxH3NuqjKn7zQ1xXMqixoz1": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8Y3cCRC4TP5562iEfQTEd6VSrZk73dBiXAW2XijJvxNm": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9EttxRJPxG2BcHeeKhv2zUXvZqYsmHgDRRtUbDy5TLEG": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9xMaLMkFmy77e3hGZoDz1eKw3rQbM6JpFZjUhP7PYfun": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "ADXS8uCN5XZUfHRcfqPR2JAFapQH95Py2mNrVM1sXDkz": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AEoNtTaazUzjgkWiPik5SNohmpZApGGTDTwbriZbBVha": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "AJLiRC3GHriRXZQPTpxCHMnuXvTurLS5RGhc4BcTWNvy": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BYdEtzANKMFH9Tun5xMy7t7qhzGm6dovBG2ACgifzvey": [
+      "SYN_0041",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Bo91kynUa24xC5ELkgzJGCmvAz6aeeS9oCmJFR6zvyTq": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "CYnzipB8yVH6adZEgCtKsFV6ayxfDtWXbUeQ2EhoQ8zh": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EuM2Qo2bXB8kgLK7jfpc2JGGUBSGdYTWWM9KHYDw4Ugi": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "FcfWJ4PGL7GcXERQMsL7wsBfd31eUyJjunyw5xoymbFD": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GjGXyrPd1VjHFHQ18BMv8jC4d8HJSbvYQETcH3GRJj2p": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "H2fPFMiAfozdq2dPrefUuQGDM5fCeEj4FMaQghAaHNUJ": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "HgAhL3V5dUqQkodbSPUBMna2THMgqSTav3trumEYgG2p": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J3wHPAg6H3LHL1vFbe4acJjsPdzL4ZYXsNYHzTWM4HZM": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J4bL8amMPjdAk2sbZwy39TwmUsWHzSsQ2c9XEf49TAgG": [
+      "SYN_0041",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "JDSFDhBiKL9iW9sxd5L8UFGGctC4nMQd2rZ4fBQvdM4Q": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "SwDpAo9vbUuMfdiYU3pMhDrJ6Etf1xhHvhRX19qqbT5": [
+      "SYN_0041",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2Mf5wg2iu74zj9N4xJGqRneAyi2aVMBgSjutaX9sB23V": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3JDE3LWhQdjvXCwPeiTHKFobcUrbSWZbUNK3tDnt4Fv7": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "4EFtnwTwLBfXkLk1NZEmUDASavqRXPr1UCVr6EqHCN5v": [
+      "SYN_0042",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "52vPVHioSvmTVxs2DeZU9ZQD473p9MvpbbqxSwr865bS": [
+      "SYN_0042",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8fozYQB7k6cqUL5MiD62WX4F8rxxQPKmHRYd2EEqRLwy": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9ahfzECw2biixmwrvyNXUgZb8g2U8hEG7eN5VqLDUd74": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BkiXieCcY1FeUXeEY5QWbe3vUnTnTMK7aEeAk5pQjo6V": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DDe8oDnVeRdgSArwXTo6r5YkHuvknKQKBSwrZDqjAxj2": [
+      "SYN_0042",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Du42GKUXbGMwbjb4KUgCQLca2jwYH4S4WKZETgGZ2CBm": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EDgPtKWzEVEf1BVUg69BVUQ1vsSANg1ENR8tLyrxT8kd": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EJu7RbKQmgVmoa4ypMTChDjv4xQdvR8djh4icat65TSt": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "kAE96xVJGLRaY5BFjgUveUNYNgQPThsoJbi5KcUDABP": [
+      "SYN_0042",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "oKM6CSGMzhy2tF24GDE29FGSewPpTwRKbBvipTd8mY6": [
+      "SYN_0042",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2fMGy6imy2KhJrvG9Pw4cXdA6tUC5yVyvgDGdXVk9hFL": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "3CoJSh79yvrmjfz139fUtw32D18sqVgJKx3ytxAT1Srn": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5JhrzvtF7fH1juuZEsFUa2Ak9toftMUamjxWTWq3Xv56": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5W9AMWLkvgASj123jSezPELT8t3rXacHe6jiGzmvCD75": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5bLSfhqLEoHjKEssySi1YpGJnqprPXA9tDBvVaS9N4QL": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "5shBPDtzhREudue6zCBeek3ZUqMmd9oJu4GewKm2kX5e": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7GBqNv6X2M8xFGzZzqnPFhdUVXsejTDuaH9YY7JDZrk8": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8DS2pqspcQkTBmnkSqbXHsUH3fvwwJfM1mG9brPpzMDD": [
+      "SYN_0043",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8LtfL447f2wwpz273RbwJ79Q5pF9vjyCB5HLHZtLmght": [
+      "SYN_0043",
+      "SPL_DUMPER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "8YGtC27PJ4HSTB4Qi9gUKbenBc6xZBu6wki3zeEGermL": [
+      "SYN_0043",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "989JHPzhutxeqxVDeK9XPa9BekWXuZJsJNuoVHQTjAWh": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "9eLjfwhhpC8ZTukkP6qBtjHfoA2c78n3jqt4TejALEke": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "BF3fRXrGRbSu2Uysz52FKex3XwxSyKUkWveEZzvBuXEK": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "C6ANzda4apetmFkvNpzKUbrNCkZ56nYfHSgBt6RQz7Bv": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "DQiGtrbxRQpg75tZ8izDs21WC7wW4HxnxjbCp9JeWZP2": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "EyfYFVcfSgNNcMT22vkZt6C6VxEy6gqvUqWaBMYEvbf8": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Gso9WuDiZUx7UxawkyrT11csZkFVN4CkAZCNH7KUQhep": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "GycTnGrGZcG1WLkXtpPiypKcFPa2bnwTLdmAXfSQq6Jh": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Hq7RhGgjn5DAoARu2x2GT6ddUqJQKVMUaEkBEXgZRiVZ": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Hv3fPDH9bd1VNK1BjRQyjCYUK9HrXwLGfJ37mEeUJdrJ": [
+      "SYN_0043",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "J34gKmS7TLkGfHws9ovdGZZ3qVT5LNYqSvAeJH8PvncT": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Q3rtrHPcNGLg7UDnbkxxtoE6wvQ3mHL8A6aU1R3HkPU": [
+      "SYN_0043",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6S5gYiKqv98K5EEo6oQeMv9FRZLRAvj2VmbM6eMdN3uZ": [
+      "SYN_0044",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "6h4Mk1hhuQpUxSKZaSEX6RC23C77Bpi3ZvWmdLQkEMyv": [
+      "SYN_0044",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "7g6zt6qzhydXWyLV1N82UabapqvzKpY6tHwsqTicNzGK": [
+      "SYN_0044",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "885Q3W2Xy4arcr8HYJ42AJz9b8DkYg2cVkBhGvauBamb": [
+      "SYN_0044",
+      "BURNER_DEV",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "Q57VYCEzCWN8oQiF3FHyGzWVJ5yVxdRmGTEUjxveJqB": [
+      "SYN_0044",
+      "BUNDLER_BRIDGE",
+      "BLACKLIST_BURNER_RUG_EMPIRE"
+    ],
+    "2UzrKyMNx325ddASJKbeDQK7UHg1B3Vi6AWSid5Z3uar": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "3xs2ZMhbA1id37YZv1rAjc6Zr8cEUztpojwoq1zzMP2J": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "4FpTQa8Nv6QhhsAbMckEMQu5NHzhW9VtKjc6RzCfjzp7": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "4XYo7hu5pCWQ6LJv39PheJ4mz4raE88MMCYzn56ZHUXF": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "4aV5p1qpDJ7RLty2D75SGUDmZs6EqYjp1kNpNKZ6TP1H": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "64Yn5xQNtJKVKX2r4pyKKtFEhFv3Uwv1wri7Q8SGpXnM": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "6G1RY1G4wk8URCeX9w9v1Yc64Nf9QDWjb96gCuypTnCV": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "7hrcCYUQhQ3oNfwXkFSXnyr7i3gQkeANMLwp9hk33Vkx": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "8AkPm7BWtnFhfW6xUK5gyc9X2naBWNqggKetfq2nmN64": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9un5UQ7cbn7iG7rN1ANyoKcGWBJmUt7yNV11wfQKoYWM": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Ax8vF46cvouV4BGF6jsdmazu4ec7SzZWeM5BdF6MuToR": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "B4tWmhfCBLvRYugPcu6bgP36DVweLc457pywc1a3QJju": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "BQuAWavznu28fTPQhCZDAUCUMR8j4jv51gMipXLHor6": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Be1gRXaARuKzC2CF8DjrcsALGvVfidByESkNhUybSAXJ": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "Dv7HAkFtMtr3wSV2jJCYwcNsD5MPU2rHc7J7PpQL5Quf": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HBJmE6tEnQBY2xtRckPHBENy9rPRBtfp3gD7dpirdXiq": [
+      "SYN_0045",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "HpADjfq1GzbcckoBjPyWujJ5akq9kBr7wnEFNHQsm38f": [
+      "SYN_0045",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "5HWbNiVV49xwDzpPyKYCKxfsGySsudhEZdggUoKFi5TX": [
+      "SYN_0046",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "8gSzVwugLZZUUDoeQDyBJqDDLA6mvNuWxP8B48CWFS5r": [
+      "SYN_0046",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9HNWZBtFuRu7QRRp46jjoMP5PgbHcU83MQ4zU9vhR1tn": [
+      "SYN_0046",
+      "BURNER_DEV",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ],
+    "9NBwRCc2rPhmrzXsrScnFLxBmD4XFBBYbg9PhWJQK7tC": [
+      "SYN_0046",
+      "BUNDLER_BRIDGE",
+      "GRAYLIST_ROTATION_CLUSTER"
+    ]
+  }
+}

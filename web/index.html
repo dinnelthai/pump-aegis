@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pump-Aegis v2.1 · 纯内盘信号与风控工作台</title>
+  <style>
+    :root {
+      --bg-canvas: #f6f8f7;
+      --bg-panel: #ffffff;
+      --bg-subtle: #eef3f0;
+      --border-hairline: #dce4e0;
+      --border-strong: #bcc9c3;
+      --ink-primary: #101a17;
+      --ink-secondary: #4f635c;
+      --ink-muted: #788c85;
+      --aegis-emerald: #0b7a5c;
+      --aegis-emerald-soft: #e5f5ef;
+      --sprint-cobalt: #1d4ed8;
+      --sprint-cobalt-soft: #ebf2ff;
+      --amber-warn: #b45309;
+      --amber-warn-soft: #fef3c7;
+      --hazard-crimson: #c81e3a;
+      --hazard-crimson-soft: #fdecef;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Top Operational Bar */
+    .topbar {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-version {
+      font-size: 12px;
+      color: var(--aegis-emerald);
+      background: var(--aegis-emerald-soft);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .health-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--aegis-emerald);
+    }
+
+    .health-pill.halted {
+      background: var(--hazard-crimson-soft);
+      border-color: var(--hazard-crimson);
+      color: var(--hazard-crimson);
+    }
+
+    .health-pill.halted .health-dot {
+      background: var(--hazard-crimson);
+    }
+
+    button.btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-panel);
+      color: var(--ink-primary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    button.btn:hover {
+      background: var(--bg-subtle);
+    }
+
+    button.btn:focus-visible {
+      outline: 2px solid var(--aegis-emerald);
+      outline-offset: 2px;
+    }
+
+    button.btn-primary {
+      background: var(--aegis-emerald);
+      border-color: var(--aegis-emerald);
+      color: #ffffff;
+    }
+
+    button.btn-primary:hover {
+      background: #09634a;
+    }
+
+    /* Key Desk Metrics Strip */
+    .metrics-strip {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 16px 24px 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 1px;
+      background: var(--border-hairline);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .metric-cell {
+      background: var(--bg-panel);
+      padding: 12px 16px;
+    }
+
+    .metric-title {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      margin-bottom: 4px;
+    }
+
+    .metric-val {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .metric-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    /* Main Two-Column Quantitative Desk */
+    .desk {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 18px 24px 36px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.75fr) minmax(340px, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .desk {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .panel-header h2 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .seg-tabs {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 3px;
+      border-radius: 6px;
+      gap: 2px;
+    }
+
+    .seg-tab {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .seg-tab.active {
+      background: var(--bg-panel);
+      color: var(--ink-primary);
+      box-shadow: 0 1px 2px rgba(16, 26, 23, 0.06);
+    }
+
+    /* Signal Stream Rows + Signature Bonding Curve Ruler */
+    .signal-list {
+      divide-y: 1px solid var(--border-hairline);
+    }
+
+    .signal-row {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .signal-row:last-child {
+      border-bottom: none;
+    }
+
+    .sig-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .sig-ident {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .struct-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    .struct-S1 {
+      background: var(--amber-warn-soft);
+      color: var(--amber-warn);
+    }
+
+    .struct-S2 {
+      background: var(--aegis-emerald-soft);
+      color: var(--aegis-emerald);
+    }
+
+    .struct-S3 {
+      background: var(--sprint-cobalt-soft);
+      color: var(--sprint-cobalt);
+    }
+
+    .mm-badge {
+      font-size: 12px;
+      font-weight: 600;
+      background: #f3e8ff;
+      color: #6b21a8;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    .mint-code {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .sig-links a {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--aegis-emerald);
+      text-decoration: none;
+      margin-left: 10px;
+    }
+
+    .sig-links a:hover {
+      text-decoration: underline;
+    }
+
+    /* Signature Element: Bonding Curve Progress & 94% Bifurcation Ruler */
+    .curve-ruler-wrap {
+      margin: 10px 0 12px;
+    }
+
+    .curve-ruler-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      margin-bottom: 5px;
+    }
+
+    .curve-track {
+      position: relative;
+      height: 10px;
+      background: var(--bg-subtle);
+      border-radius: 3px;
+      overflow: hidden;
+      border: 1px solid var(--border-hairline);
+    }
+
+    .curve-fill {
+      height: 100%;
+      background: var(--aegis-emerald);
+      transition: width 180ms ease;
+    }
+
+    .curve-fill.sprint {
+      background: var(--sprint-cobalt);
+    }
+
+    .curve-tick-94 {
+      position: absolute;
+      left: 94%;
+      top: -2px;
+      bottom: -2px;
+      width: 2px;
+      background: var(--hazard-crimson);
+      title: "94% 毕业分流线";
+    }
+
+    .sig-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+      background: var(--bg-canvas);
+      padding: 10px 12px;
+      border-radius: 6px;
+    }
+
+    .kv-label {
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .kv-val {
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 1px;
+    }
+
+    /* Right Rail: 6-Gate Shield Funnel & Ledger */
+    .rail-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .gate-list {
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .gate-item-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .gate-bar-bg {
+      height: 6px;
+      background: var(--bg-subtle);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .gate-bar-fill {
+      height: 100%;
+      background: var(--hazard-crimson);
+      width: 0%;
+      transition: width 200ms ease;
+    }
+
+    .compact-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .compact-table th {
+      text-align: left;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding: 8px 14px;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .compact-table td {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .pnl-pos {
+      color: var(--aegis-emerald);
+      font-weight: 700;
+    }
+
+    .pnl-neg {
+      color: var(--hazard-crimson);
+      font-weight: 700;
+    }
+
+    .empty-box {
+      padding: 36px 20px;
+      text-align: left;
+      color: var(--ink-secondary);
+    }
+
+    .empty-box p {
+      max-width: 58ch;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Pump-Aegis 内盘量化风控与共振工作台</h1>
+      <span class="brand-version">v2.1 实盘标准</span>
+    </div>
+    <div class="topbar-controls">
+      <div id="healthPill" class="health-pill">
+        <span class="health-dot"></span>
+        <span id="healthText">流式心跳正常 · 0 ms</span>
+      </div>
+      <button class="btn" id="reloadBtn" type="button">热重载策略配置</button>
+      <button class="btn btn-primary" id="replayBtn" type="button">回放盲测样本流</button>
+    </div>
+  </header>
+
+  <section class="metrics-strip">
+    <div class="metric-cell">
+      <div class="metric-title">已扫描纯内盘事件</div>
+      <div class="metric-val num" id="mEvents">0</div>
+      <div class="metric-sub" id="mPools">内存活跃池: 0</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-title">共振信号计数 (S1 / S2 / S3)</div>
+      <div class="metric-val num" id="mSignals">0 / 0 / 0</div>
+      <div class="metric-sub">真人端主推 S2 + S3</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-title">影子自营胜率与盈亏比</div>
+      <div class="metric-val num" id="mShadowPf">PF 0.00</div>
+      <div class="metric-sub num" id="mShadowWr">0 笔成交 · 胜率 0.0%</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-title">单笔均值期望 (扣 2% 费)</div>
+      <div class="metric-val num" id="mMeanEv">+0.00%</div>
+      <div class="metric-sub num" id="mNetSol">累计净收益: +0.0000 SOL</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-title">预置声誉图谱索引</div>
+      <div class="metric-val num" id="mWatchlist">0</div>
+      <div class="metric-sub" id="mWatchSub">黑名单桥接号与惯犯团伙</div>
+    </div>
+  </section>
+
+  <main class="desk">
+    <!-- Left Primary Workbench: Live S1/S2/S3 Resonance Signals -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>实时过检共振信号流（已通过六道致死安检门）</h2>
+        <div class="seg-tabs" role="tablist">
+          <button class="seg-tab active" data-filter="HUMAN" type="button">真人推荐 (S2 + S3)</button>
+          <button class="seg-tab" data-filter="ALL" type="button">全部结构 (S1 + S2 + S3)</button>
+          <button class="seg-tab" data-filter="BOT" type="button">机器自营 (S1 + S2)</button>
+        </div>
+      </div>
+      <div id="signalContainer" class="signal-list">
+        <div class="empty-box">
+          <p>当前暂无实时触发信号。点击右上角「回放盲测样本流」可立即推演盲测集中的真实 S1/S2/S3 点火、换壳桥接号拦截与 94% 毕业分流过程，或在启动时传入 Solana WSS 节点订阅主网。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Rail: 6-Gate Lethal Shield + Shadow Position Ledger + Red Flag Feed -->
+    <aside class="rail-stack">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>六道致死过滤门拦截漏斗</h2>
+          <span class="num" style="font-size:12px;color:var(--ink-muted)" id="evalCountLabel">已评估 0 币</span>
+        </div>
+        <div class="gate-list">
+          <div>
+            <div class="gate-item-head"><span>L1 流水线连发工厂 Dev</span><span class="num" id="gL1">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL1"></div></div>
+          </div>
+          <div>
+            <div class="gate-item-head"><span>L1b 换壳帝国私有桥接号 (Master 5)</span><span class="num" id="gL1b">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL1b"></div></div>
+          </div>
+          <div>
+            <div class="gate-item-head"><span>L2 SPL 暗仓分仓 / 零买白号砸盘</span><span class="num" id="gL2">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL2"></div></div>
+          </div>
+          <div>
+            <div class="gate-item-head"><span>L3 同块非标 Gas 惯犯团伙 (Master 1)</span><span class="num" id="gL3">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL3"></div></div>
+          </div>
+          <div>
+            <div class="gate-item-head"><span>L4 双侧捆绑门 (切 5%-70% 慢出盘)</span><span class="num" id="gL4">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL4"></div></div>
+          </div>
+          <div>
+            <div class="gate-item-head"><span>L5 低分散度 BumpBot 对倒假量</span><span class="num" id="gL5">0</span></div>
+            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL5"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>四级自适应退出账本 (Auto-Bot 影子盘)</h2>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>标的</th>
+                <th>战法</th>
+                <th>退出原因</th>
+                <th>净收益</th>
+              </tr>
+            </thead>
+            <tbody id="posTableBody">
+              <tr><td colspan="4" style="color:var(--ink-muted);padding:14px;">等待首笔影子持仓结算</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>最新毒盘红标实时拦截</h2>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>标的</th>
+                <th>拦截门</th>
+                <th>曲线</th>
+                <th>取证摘要</th>
+              </tr>
+            </thead>
+            <tbody id="gateTableBody">
+              <tr><td colspan="4" style="color:var(--ink-muted);padding:14px;">等待链上扫描流</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script>
+    const state = {
+      filter: "HUMAN",
+      signals: [],
+      positions: [],
+      gates: [],
+      status: null,
+    };
+
+    function shortMint(m) {
+      if (!m || m.length < 14) return m || "-";
+      return m.slice(0, 6) + "…" + m.slice(-6);
+    }
+
+    function renderStatus(st) {
+      if (!st) return;
+      state.status = st;
+      document.getElementById("mEvents").textContent = (st.processed_events || 0).toLocaleString();
+      document.getElementById("mPools").textContent = `内存活跃池: ${st.active_pools_in_ram || 0}`;
+
+      const sc = st.signal_counts || {};
+      document.getElementById("mSignals").textContent = `${sc.S1 || 0} / ${sc.S2 || 0} / ${sc.S3 || 0}`;
+
+      const sh = st.shadow_trading || {};
+      document.getElementById("mShadowPf").textContent = `PF ${(sh.profit_factor || 0).toFixed(2)}`;
+      document.getElementById("mShadowWr").textContent = `${sh.closed_trades || 0} 笔成交 · 胜率 ${(sh.win_rate_pct || 0).toFixed(1)}%`;
+
+      const ev = sh.mean_ev_pct || 0;
+      const evEl = document.getElementById("mMeanEv");
+      evEl.textContent = `${ev >= 0 ? "+" : ""}${ev.toFixed(2)}%`;
+      evEl.className = "metric-val num " + (ev >= 0 ? "pnl-pos" : "pnl-neg");
+      const nsol = sh.total_net_sol || 0;
+      document.getElementById("mNetSol").textContent = `累计净收益: ${nsol >= 0 ? "+" : ""}${nsol.toFixed(4)} SOL`;
+
+      const rep = st.reputation || {};
+      document.getElementById("mWatchlist").textContent = ((rep.blacklist_burner_wallets || 0) + (rep.serial_rugger_wallets || 0)).toLocaleString();
+      document.getElementById("mWatchSub").textContent = `换壳黑号 ${rep.blacklist_burner_wallets || 0} · 惯犯 ${rep.serial_rugger_wallets || 0}`;
+
+      const lg = st.lethal_gates || {};
+      const evalTot = Math.max(1, lg.evaluated_tokens || 0);
+      document.getElementById("evalCountLabel").textContent = `已评估 ${lg.evaluated_tokens || 0} 币`;
+
+      const mapGates = [
+        ["L1", lg.blocked_L1_factory_dev || 0],
+        ["L1b", lg.blocked_L1b_burner_bridge || 0],
+        ["L2", lg.blocked_L2_stealth_spl || 0],
+        ["L3", lg.blocked_L3_rugger_cabal || 0],
+        ["L4", lg.blocked_L4_mid_bleed || 0],
+        ["L5", lg.blocked_L5_fake_wash || 0],
+      ];
+      for (const [k, v] of mapGates) {
+        document.getElementById("g" + k).textContent = v;
+        document.getElementById("bar" + k).style.width = Math.min(100, (v / evalTot) * 100).toFixed(1) + "%";
+      }
+
+      const pill = document.getElementById("healthPill");
+      const hText = document.getElementById("healthText");
+      const health = st.stream_health || {};
+      if (health.entries_halted) {
+        pill.className = "health-pill halted";
+        hText.textContent = `断流熔断挂起新开仓 (${Math.round(health.heartbeat_lag_ms || 0)} ms) · 备用 RPC 止损护航中`;
+      } else {
+        pill.className = "health-pill";
+        hText.textContent = `流式心跳正常 · ${Math.round(health.heartbeat_lag_ms || 0)} ms`;
+      }
+    }
+
+    function renderSignals() {
+      const box = document.getElementById("signalContainer");
+      const filtered = state.signals.filter((s) => {
+        if (state.filter === "ALL") return true;
+        return (s.target_channels || []).includes(state.filter);
+      });
+
+      if (filtered.length === 0) {
+        box.innerHTML = `<div class="empty-box"><p>当前筛选通道暂无信号。可切换顶部筛选标签或点击「回放盲测样本流」观察实时信号流。</p></div>`;
+        return;
+      }
+
+      box.innerHTML = filtered.slice(0, 40).map((s) => {
+        const isSprint = s.structure === "S3";
+        const mm = s.mm_syndicate_badge ? `<span class="mm-badge">${s.mm_syndicate_badge}</span>` : "";
+        return `
+          <article class="signal-row">
+            <div class="sig-top">
+              <div class="sig-ident">
+                <span class="struct-badge struct-${s.structure}">${s.structure} · ${s.branch}</span>
+                <span class="mint-code num" title="${s.mint}">${s.mint}</span>
+                ${mm}
+              </div>
+              <div class="sig-links">
+                <span class="num" style="font-size:12px;color:var(--ink-muted)">Slot ${s.slot} · 开盘 ${s.elapsed_sec}s</span>
+                <a href="https://pump.fun/coin/${s.mint}" target="_blank" rel="noreferrer">Pump.fun</a>
+                <a href="https://gmgn.ai/sol/token/${s.mint}" target="_blank" rel="noreferrer">GMGN</a>
+              </div>
+            </div>
+
+            <div class="curve-ruler-wrap">
+              <div class="curve-ruler-labels">
+                <span>联合曲线进度 <strong class="num">${s.curve_pct.toFixed(1)}%</strong> (峰值 <span class="num">${s.peak_curve_pct.toFixed(1)}%</span>)</span>
+                <span>红线刻度: 94% 毕业分流点 (抽六留四 / 危险抢跑)</span>
+              </div>
+              <div class="curve-track">
+                <div class="curve-fill ${isSprint ? "sprint" : ""}" style="width:${Math.min(100, s.curve_pct)}%"></div>
+                <div class="curve-tick-94"></div>
+              </div>
+            </div>
+
+            <div class="sig-grid">
+              <div>
+                <div class="kv-label">10s 共振脉冲</div>
+                <div class="kv-val num">${s.u10s_buyers} 人 / +${s.net10s_sol.toFixed(2)} SOL</div>
+              </div>
+              <div>
+                <div class="kv-label">散户分散度</div>
+                <div class="kv-val num">${s.buyer_dispersion.toFixed(2)} (${s.organic_buyers_count} 人)</div>
+              </div>
+              <div>
+                <div class="kv-label">实时纯度分</div>
+                <div class="kv-val num">${s.live_purity_score.toFixed(1)} / 100</div>
+              </div>
+              <div>
+                <div class="kv-label">Slot 0-2 未出清底仓</div>
+                <div class="kv-val num">${s.s01_unexited_pct.toFixed(1)}% (已洗 ${(s.s01_offload_ratio * 100).toFixed(0)}%)</div>
+              </div>
+              <div>
+                <div class="kv-label">信号价 vs VWAP</div>
+                <div class="kv-val num">${s.signal_price_sol_per_m.toFixed(4)} / ${s.live_vwap_sol_per_m.toFixed(4)}</div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderPositions() {
+      const tbody = document.getElementById("posTableBody");
+      if (!state.positions.length) return;
+      tbody.innerHTML = state.positions.slice(0, 18).map((p) => {
+        const pnl = p.realized_pnl_pct || 0;
+        const cls = pnl > 0 ? "pnl-pos" : "pnl-neg";
+        return `
+          <tr>
+            <td class="num" title="${p.mint}">${shortMint(p.mint)}</td>
+            <td><strong>${p.structure}</strong></td>
+            <td>${p.exit_reason || p.state}</td>
+            <td class="num ${cls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderGates() {
+      const tbody = document.getElementById("gateTableBody");
+      if (!state.gates.length) return;
+      tbody.innerHTML = state.gates.slice(0, 14).map((g) => `
+        <tr>
+          <td class="num" title="${g.mint}">${shortMint(g.mint)}</td>
+          <td style="color:var(--hazard-crimson);font-weight:600;">${g.gate}</td>
+          <td class="num">${g.curve_pct.toFixed(1)}%</td>
+          <td style="color:var(--ink-secondary);">${g.detail}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.querySelectorAll(".seg-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".seg-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.filter = btn.dataset.filter;
+        renderSignals();
+      });
+    });
+
+    document.getElementById("replayBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("replayBtn");
+      btn.disabled = true;
+      btn.textContent = "盲测流推演中…";
+      try {
+        await fetch("/api/replay-demo?speed_ms=2", { method: "POST" });
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.textContent = "回放盲测样本流";
+          fetchSnapshot();
+        }, 1800);
+      }
+    });
+
+    document.getElementById("reloadBtn").addEventListener("click", async () => {
+      const res = await fetch("/api/reload-config", { method: "POST" });
+      const data = await res.json();
+      document.getElementById("reloadBtn").textContent = data.reloaded ? "已加载新参数" : "参数已是最新";
+      setTimeout(() => {
+        document.getElementById("reloadBtn").textContent = "热重载策略配置";
+      }, 1500);
+    });
+
+    async function fetchSnapshot() {
+      const [stRes, sigRes, posRes, gateRes] = await Promise.all([
+        fetch("/api/status"),
+        fetch("/api/signals?limit=60"),
+        fetch("/api/positions?limit=30"),
+        fetch("/api/gates?limit=30"),
+      ]);
+      renderStatus(await stRes.json());
+      state.signals = (await sigRes.json()).signals || [];
+      state.positions = (await posRes.json()).closed || [];
+      state.gates = (await gateRes.json()).recent_blocks || [];
+      renderSignals();
+      renderPositions();
+      renderGates();
+    }
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws/signals`);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "INIT") {
+          renderStatus(msg.data.status);
+          state.signals = msg.data.signals || [];
+          state.gates = msg.data.gates || [];
+          state.positions = msg.data.positions || [];
+          renderSignals();
+          renderPositions();
+          renderGates();
+        } else if (msg.type === "SIGNAL") {
+          state.signals.unshift(msg.data);
+          renderSignals();
+        } else if (msg.type === "POSITION_UPDATE") {
+          if (msg.data.state === "CLOSED") {
+            state.positions.unshift(msg.data);
+            renderPositions();
+          }
+        } else if (msg.type === "GATE_BLOCK") {
+          state.gates.unshift(msg.data);
+          renderGates();
+        } else if (msg.type === "STATUS") {
+          renderStatus(msg.data);
+        }
+      };
+      ws.onclose = () => setTimeout(connectWs, 2000);
+    }
+
+    fetchSnapshot();
+    connectWs();
+  </script>
+</body>
+</html>

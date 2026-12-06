@@ -1,0 +1,181 @@
+"""FastAPI + WebSocket Real-Time Signal Terminal Server & Live Replay Controller."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse
+import polars as pl
+
+from pump_aegis.engine import PumpAegisEngine
+from pump_aegis.ingest.pumpfun_decoder import parquet_row_to_chain_event
+from pump_aegis.models import ChainEvent, EventKind
+
+
+def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
+    app = FastAPI(
+        title="Pump-Aegis v2.1 Signal Terminal & Auto-Bot API",
+        version="2.1.0",
+    )
+    eng = engine or PumpAegisEngine()
+    app.state.engine = eng
+    app.state.replay_task = None
+
+    repo_root = Path(__file__).resolve().parents[2]
+    web_html_path = repo_root / "web" / "index.html"
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index() -> HTMLResponse:
+        if web_html_path.exists():
+            return HTMLResponse(web_html_path.read_text(encoding="utf-8"))
+        return HTMLResponse("<h1>Pump-Aegis v2.1 API Online</h1>")
+
+    @app.get("/api/status")
+    async def get_status() -> JSONResponse:
+        eng.reload_config_if_changed()
+        return JSONResponse(eng.telemetry_snapshot())
+
+    @app.get("/api/signals")
+    async def get_signals(
+        channel: Optional[str] = Query(default=None),
+        structure: Optional[str] = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> JSONResponse:
+        items = list(eng.signal_hub.signals_history)
+        if channel:
+            ch = channel.upper()
+            items = [x for x in items if ch in x.get("target_channels", [])]
+        if structure:
+            st = structure.upper()
+            items = [x for x in items if x.get("structure") == st]
+        return JSONResponse({"signals": items[:limit]})
+
+    @app.get("/api/gates")
+    async def get_gate_blocks(limit: int = Query(default=50, ge=1, le=200)) -> JSONResponse:
+        return JSONResponse(
+            {
+                "summary": eng.gate_telemetry.snapshot(),
+                "recent_blocks": list(eng.signal_hub.gate_blocks_history)[:limit],
+            }
+        )
+
+    @app.get("/api/positions")
+    async def get_positions(limit: int = Query(default=50, ge=1, le=200)) -> JSONResponse:
+        active = [p.to_dict() for p in eng.shadow_trader.active_positions.values()]
+        closed = [p.to_dict() for p in reversed(eng.shadow_trader.closed_positions[-limit:])]
+        return JSONResponse(
+            {
+                "summary": eng.shadow_trader.summary(),
+                "active": active,
+                "closed": closed,
+            }
+        )
+
+    @app.post("/api/reload-config")
+    async def reload_config() -> JSONResponse:
+        changed = eng.reload_config_if_changed()
+        return JSONResponse(
+            {
+                "reloaded": changed,
+                "schema_version": eng.cfg.schema_version,
+                "bot_enabled_structures": list(eng.cfg.runtime.bot_enabled_structures),
+                "human_enabled_structures": list(eng.cfg.runtime.human_enabled_structures),
+            }
+        )
+
+    @app.post("/api/replay-demo")
+    async def start_replay_demo(speed_ms: int = Query(default=2, ge=0, le=100)) -> JSONResponse:
+        task = app.state.replay_task
+        if task is not None and not task.done():
+            return JSONResponse({"status": "already_running"})
+
+        fixture_p = repo_root / "tests" / "fixtures" / "oos_sample_slice.parquet"
+        if not fixture_p.exists():
+            return JSONResponse({"status": "fixture_not_found"}, status_code=404)
+
+        async def _runner() -> None:
+            df = pl.read_parquet(fixture_p)
+            tok_order = (
+                df.group_by("token_id")
+                .agg(pl.col("start_time").min().alias("t0"))
+                .sort(["t0", "token_id"])["token_id"]
+                .to_list()
+            )
+            parts = {
+                str(p["token_id"][0]): p.sort("tx_idx")
+                for p in df.partition_by("token_id", maintain_order=True)
+            }
+            step = 0
+            for tid in tok_order:
+                eng.circuit_breaker.record_heartbeat()
+                part = parts[str(tid)]
+                has_gen = bool(part["has_genesis_mint"][0])
+                dev_w = str(part["dev_wallet"][0] or "")
+                is_grad = bool(part["is_graduated"][0])
+                rows = part.to_dicts()
+                if has_gen and not any(int(r["trade_type"]) == 8 for r in rows):
+                    r0 = rows[0]
+                    await eng.process_event_async(
+                        ChainEvent(
+                            mint=str(tid),
+                            kind=EventKind.MINT,
+                            slot=int(r0["block_id"]),
+                            block_time=int(r0["start_time"]),
+                            token_amount_ui=1_000_000_000.0,
+                            ori_sender=dev_w,
+                            trader_wallet=dev_w,
+                        )
+                    )
+                for r in rows:
+                    await eng.process_event_async(parquet_row_to_chain_event(r))
+                    step += 1
+                    if speed_ms > 0 and step % 25 == 0:
+                        eng.circuit_breaker.record_heartbeat()
+                        await eng.signal_hub.broadcast({"type": "STATUS", "data": eng.telemetry_snapshot()})
+                        await asyncio.sleep(speed_ms / 1000.0)
+
+                st = eng.active_pools.pop(str(tid), None)
+                if st is not None:
+                    if is_grad:
+                        st.is_graduated = True
+                    eng.shadow_trader.update_graduation_flag(str(tid), st.is_graduated)
+                    closed = eng.shadow_trader.force_settle_dormant_pool(st)
+                    if closed is not None:
+                        await eng.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": closed.to_dict()})
+
+            await eng.signal_hub.broadcast({"type": "STATUS", "data": eng.telemetry_snapshot()})
+
+        app.state.replay_task = asyncio.create_task(_runner())
+        return JSONResponse({"status": "started", "dataset": fixture_p.name})
+
+    @app.websocket("/ws/signals")
+    async def ws_signals(ws: WebSocket) -> None:
+        await ws.accept()
+        eng.signal_hub.register_ws(ws)
+        try:
+            await ws.send_json(
+                {
+                    "type": "INIT",
+                    "data": {
+                        "status": eng.telemetry_snapshot(),
+                        "signals": list(eng.signal_hub.signals_history)[:40],
+                        "gates": list(eng.signal_hub.gate_blocks_history)[:40],
+                        "positions": [
+                            p.to_dict() for p in reversed(eng.shadow_trader.closed_positions[-30:])
+                        ],
+                    },
+                }
+            )
+            while True:
+                msg = await ws.receive_text()
+                if msg == "ping":
+                    await ws.send_json({"type": "PONG"})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            eng.signal_hub.unregister_ws(ws)
+
+    return app

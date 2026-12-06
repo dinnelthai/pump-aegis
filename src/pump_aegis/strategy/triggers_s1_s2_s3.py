@@ -1,0 +1,217 @@
+"""Chapter 5.3 Event-Driven Special Structures (S1 / S2 / S3) & Single-Mint Dedup Arbiter."""
+
+from __future__ import annotations
+
+from typing import List, Set, Tuple
+
+from pump_aegis.config import StrategyConfig
+from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
+from pump_aegis.models import ChainEvent, EventKind, SignalCard
+from pump_aegis.state.token_live_state import TokenLiveState
+from pump_aegis.strategy.lethal_gates import GateTelemetry, evaluate_lethal_gates
+
+
+class SpecialStructureEvaluator:
+    """Evaluates S1, S2, and S3 on active BUY impulses and enforces single-entry-per-mint arbitration."""
+
+    def __init__(
+        self,
+        cfg: StrategyConfig,
+        circuit_breaker: StreamCircuitBreaker | None = None,
+        telemetry: GateTelemetry | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.circuit_breaker = circuit_breaker
+        self.telemetry = telemetry or GateTelemetry()
+        self._bot_entered_mints: Set[str] = set()
+        self._signal_seq: int = 0
+
+    def has_bot_entered(self, mint: str) -> bool:
+        return mint in self._bot_entered_mints
+
+    def mark_bot_entered(self, state: TokenLiveState) -> bool:
+        """Atomically claim lifetime Auto-Bot entry quota for `state.mint` (Acceptance Redline #4)."""
+        if state.mint in self._bot_entered_mints or state.entry_count >= self.cfg.runtime.max_entries_per_mint:
+            return False
+        self._bot_entered_mints.add(state.mint)
+        state.entry_count += 1
+        state.entry_triggered = True
+        return True
+
+    def evaluate_on_buy_swap(
+        self,
+        state: TokenLiveState,
+        ev: ChainEvent,
+        now_mono_ms: float | None = None,
+    ) -> List[SignalCard]:
+        """Return newly triggered SignalCards (`S1`, `S2`, `S3`) at the current active BUY swap."""
+        if ev.kind != EventKind.BUY or state.is_outer_pool:
+            return []
+
+        # Acceptance Redline #3: Halt ALL new entry signals when stream lag > 1,500ms!
+        if self.circuit_breaker is not None and not self.circuit_breaker.can_open_new_positions(now_mono_ms):
+            return []
+
+        emitted: List[SignalCard] = []
+        cp = state.curve_pct
+        price = state.last_price_sol_per_m
+        vwap = state.live_vwap_sol_per_m
+        elapsed = state.elapsed_sec(ev.block_time)
+        swap_idx = max(0, state.valid_swap_count - 1)
+
+        # ------------------------------------------------------------------
+        # Structure S1: Heavy Locked Bundle Ride (Branch A) & Clean Washout V-Reversal (Branch B)
+        # ------------------------------------------------------------------
+        s1 = self.cfg.s1
+        if (
+            s1.enabled
+            and "S1" not in state.triggered_structures
+            and state.valid_swap_count >= max(3, min(s1.min_valid_swaps, 3))
+            and s1.curve_pct_min <= cp <= s1.curve_pct_max
+            and (not s1.require_above_vwap or price >= vwap)
+        ):
+            verdict_s1 = evaluate_lethal_gates(state, self.cfg, s1.min_buyer_dispersion, self.telemetry)
+            if verdict_s1.passed:
+                pulse_ok = (state.u10s_buyers >= s1.min_u10s_buyers) and (state.net10s_sol >= s1.min_net10s_sol)
+                branch_a = (
+                    pulse_ok
+                    and state.has_genesis_mint
+                    and (s1.branch_a_wait_sec_min <= elapsed <= s1.branch_a_wait_sec_max)
+                    and len(state.s01_holdings) >= s1.branch_a_min_s01_wallets
+                    and (s1.branch_a_supply_pct_min <= state.s01_supply_pct <= s1.branch_a_supply_pct_max)
+                    and state.s01_offload_ratio <= s1.branch_a_max_offload_ratio
+                )
+                branch_b = (
+                    pulse_ok
+                    and state.s01_offload_ratio >= s1.branch_b_min_offload_ratio
+                    and state.s01_unexited_pct <= s1.branch_b_max_unexited_pct
+                    and state.consec_inflow_slots >= s1.branch_b_min_consec_inflow_slots
+                )
+                if branch_a or branch_b:
+                    state.triggered_structures.add("S1")
+                    emitted.append(
+                        self._build_card(
+                            state=state,
+                            ev=ev,
+                            structure="S1",
+                            branch="S1_A_LOCKED_BUNDLE" if branch_a else "S1_B_CLEAN_WASHOUT",
+                            mm_badge=verdict_s1.mm_syndicate_badge,
+                            swap_idx=swap_idx,
+                        )
+                    )
+
+        # ------------------------------------------------------------------
+        # Structure S2: All-Curve (20%-88%) Organic Multi-Buyer Velocity Surge
+        # ------------------------------------------------------------------
+        s2 = self.cfg.s2
+        if (
+            s2.enabled
+            and "S2" not in state.triggered_structures
+            and state.valid_swap_count >= s2.min_valid_swaps
+            and s2.curve_pct_min <= cp <= s2.curve_pct_max
+            and not (state.has_genesis_mint and elapsed > s2.zombie_max_elapsed_sec and cp < s2.zombie_min_curve_pct)
+            and (not s2.require_above_vwap or price >= vwap)
+        ):
+            verdict_s2 = evaluate_lethal_gates(state, self.cfg, s2.min_buyer_dispersion, self.telemetry)
+            if verdict_s2.passed:
+                if (
+                    state.s01_unexited_pct <= s2.max_s01_unexited_pct
+                    and len(state.organic_buyers_seen) >= s2.min_organic_buyers
+                    and state.u10s_buyers >= s2.min_u10s_buyers
+                    and state.net10s_sol >= s2.min_net10s_sol
+                    and cp >= state.peak_curve_pct * s2.near_peak_curve_ratio
+                ):
+                    state.triggered_structures.add("S2")
+                    emitted.append(
+                        self._build_card(
+                            state=state,
+                            ev=ev,
+                            structure="S2",
+                            branch="S2_VELOCITY_SURGE",
+                            mm_badge=verdict_s2.mm_syndicate_badge,
+                            swap_idx=swap_idx,
+                        )
+                    )
+
+        # ------------------------------------------------------------------
+        # Structure S3: <=180s Fast Graduation Sprint (76%-90%)
+        # ------------------------------------------------------------------
+        s3 = self.cfg.s3
+        if (
+            s3.enabled
+            and "S3" not in state.triggered_structures
+            and state.valid_swap_count >= s3.min_valid_swaps
+            and s3.curve_pct_min <= cp <= s3.curve_pct_max
+            and not (state.has_genesis_mint and elapsed > s3.max_elapsed_sec)
+            and (not s3.require_above_vwap or price >= vwap)
+        ):
+            verdict_s3 = evaluate_lethal_gates(state, self.cfg, s3.min_buyer_dispersion, self.telemetry)
+            if verdict_s3.passed:
+                if (
+                    state.u10s_buyers >= s3.min_u10s_buyers
+                    and state.net10s_sol >= s3.min_net10s_sol
+                    and cp >= state.peak_curve_pct * s3.near_peak_curve_ratio
+                ):
+                    state.triggered_structures.add("S3")
+                    emitted.append(
+                        self._build_card(
+                            state=state,
+                            ev=ev,
+                            structure="S3",
+                            branch="S3_FAST_SPRINT",
+                            mm_badge=verdict_s3.mm_syndicate_badge,
+                            swap_idx=swap_idx,
+                        )
+                    )
+
+        return emitted
+
+    def _resolve_channels(self, structure: str, mint: str) -> Tuple[str, ...]:
+        channels: List[str] = []
+        if structure in self.cfg.runtime.bot_enabled_structures and not self.has_bot_entered(mint):
+            channels.append("BOT")
+        if structure in self.cfg.runtime.human_enabled_structures:
+            channels.append("HUMAN")
+        return tuple(channels)
+
+    def _build_card(
+        self,
+        state: TokenLiveState,
+        ev: ChainEvent,
+        structure: str,
+        branch: str,
+        mm_badge: str | None,
+        swap_idx: int,
+    ) -> SignalCard:
+        self._signal_seq += 1
+        prof = self.cfg.exit.profiles[structure]
+        channels = self._resolve_channels(structure, state.mint)
+        return SignalCard(
+            signal_id=f"SIG_{self._signal_seq:06d}_{structure}",
+            mint=state.mint,
+            structure=structure,
+            branch=branch,
+            slot=ev.slot,
+            block_time=ev.block_time,
+            elapsed_sec=state.elapsed_sec(ev.block_time),
+            dev_wallet=state.dev_wallet,
+            has_genesis_mint=state.has_genesis_mint,
+            curve_pct=round(state.curve_pct, 2),
+            peak_curve_pct=round(state.peak_curve_pct, 2),
+            signal_price_sol_per_m=state.last_price_sol_per_m,
+            live_vwap_sol_per_m=state.live_vwap_sol_per_m,
+            u10s_buyers=state.u10s_buyers,
+            net10s_sol=round(state.net10s_sol, 3),
+            buyer_dispersion=round(state.buyer_dispersion, 4),
+            organic_buyers_count=len(state.organic_buyers_seen),
+            s01_supply_pct=round(state.s01_supply_pct, 2),
+            s01_offload_ratio=round(state.s01_offload_ratio, 4),
+            s01_unexited_pct=round(state.s01_unexited_pct, 2),
+            live_purity_score=round(state.live_purity_score, 2),
+            cabal_hold_pct=round(state.cabal_hold_pct, 2),
+            early_float_turnover=round(state.early_float_turnover, 4),
+            max_buy_slippage_pct=prof.max_buy_slippage_pct,
+            mm_syndicate_badge=mm_badge,
+            target_channels=channels,
+            swap_idx=swap_idx,
+        )

@@ -1,0 +1,27 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# Secrets & Solana Keypairs (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*keypair*.json
+*.pem
+*.key
+
+# Runtime logs, shadow ledgers & large local replay caches
+runtime_data/
+logs/
+*.log
+seed_data/oos_3992_blind_test.parquet
+
+# OS files
+.DS_Store
+._*

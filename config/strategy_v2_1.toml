@@ -1,0 +1,180 @@
+# ==============================================================================
+# Pump-Aegis v2.1 Locked Strategy Specification (Hot-Reload Supported)
+# Zero-Overfitting Parameters Verified on 17,068 Modeling + 3,992 Blind-Test Tokens
+# ==============================================================================
+
+schema_version = "2.1.0"
+
+[protocol]
+pumpfun_program_id = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+address_suffix = "pump"
+lamports_per_sol = 1_000_000_000.0
+token_decimals_factor = 1_000_000.0
+standard_mint_supply_ui = 1_000_000_000.0
+min_mint_supply_ui = 900_000_000.0
+max_mint_supply_ui = 1_100_000_000.0
+virtual_sol_init = 30.0
+virtual_tokens_init_m = 1_073.0
+real_curve_tokens_init_ui = 793_100_000.0
+graduation_sol_benchmark = 85.0
+swap_fee_rate = 0.01
+min_price_update_sol = 0.001
+min_price_update_tokens_ui = 100.0
+inner_min_price_sol_per_m = 0.020
+inner_max_price_sol_per_m = 0.550
+max_single_swap_sol = 120.0
+max_inner_single_tick_jump_ratio = 20.0
+migration_min_tokens_ui = 50_000_000.0
+spl_stealth_transfer_min_tokens_ui = 1_000_000.0
+
+[runtime]
+heartbeat_circuit_breaker_ms = 1500
+pool_dormant_archive_sec = 900
+master5_refresh_interval_sec = 600
+master1_refresh_interval_sec = 1800
+global_public_bot_min_tokens = 120
+bot_enabled_structures = ["S1", "S2"]
+human_enabled_structures = ["S2", "S3"]
+max_entries_per_mint = 1
+
+[gates]
+# Gate L1: Serial Factory Dev
+l1_max_prior_launches = 0
+
+# Gate L1b: Burner Rug Empire Bridge Scan (Slot 0..2)
+l1b_max_slot_offset = 2
+l1b_min_buy_sol = 0.15
+
+# Gate L2: Stealth SPL Transfer & Zero-Buy White-Wallet Dump
+l2_zero_buy_overage_mult = 1.10
+l2_zero_buy_overage_tokens_ui = 1_500_000.0
+l2_zero_buy_min_sell_sol = 0.15
+
+# Gate L3: Master 1 Synchronous Non-Default Gas SERIAL_RUGGER Cabal
+l3_max_slot_offset = 5
+l3_max_early_curve_pct = 30.0
+l3_min_buy_sol = 0.20
+
+# Gate L4: Two-Sided Bundle Gate (Cut 5%-70% Mid-Distribution TWAP Bleed)
+s01_max_slot_offset = 2
+s01_min_insider_buy_sol = 0.10
+s01_first_sell_min_sol = 0.30
+l4_min_bundle_supply_pct = 12.0
+l4_bleed_offload_min = 0.05
+l4_bleed_offload_max = 0.70
+
+[structures.S1]
+enabled = true
+min_valid_swaps = 5
+curve_pct_min = 18.0
+curve_pct_max = 65.0
+min_buyer_dispersion = 0.42
+require_above_vwap = true
+# Branch A: Heavy Locked Bundle Crowd Follow
+branch_a_wait_sec_min = 10
+branch_a_wait_sec_max = 40
+branch_a_min_s01_wallets = 4
+branch_a_supply_pct_min = 14.0
+branch_a_supply_pct_max = 50.0
+branch_a_max_offload_ratio = 0.02
+# Branch B: Full-Stack Clean Washout V-Reversal
+branch_b_min_offload_ratio = 0.85
+branch_b_max_unexited_pct = 6.0
+branch_b_min_consec_inflow_slots = 2
+# Shared 10s Pulse
+min_u10s_buyers = 8
+manual_ref_u10s_buyers = 6
+min_net10s_sol = 2.5
+
+[structures.S2]
+enabled = true
+min_valid_swaps = 5
+curve_pct_min = 20.0
+curve_pct_max = 88.0
+zombie_max_elapsed_sec = 240
+zombie_min_curve_pct = 55.0
+min_buyer_dispersion = 0.54
+min_organic_buyers = 15
+max_s01_unexited_pct = 18.0
+min_u10s_buyers = 9
+min_net10s_sol = 3.0
+require_above_vwap = true
+near_peak_curve_ratio = 0.98
+
+[structures.S3]
+enabled = true
+min_valid_swaps = 5
+curve_pct_min = 76.0
+curve_pct_max = 90.0
+max_elapsed_sec = 180
+min_buyer_dispersion = 0.45
+min_u10s_buyers = 8
+min_net10s_sol = 6.0
+require_above_vwap = true
+near_peak_curve_ratio = 0.98
+
+[exit]
+pending_buy_timeout_slots = 2
+insider_emergency_exit_on_first_sell = true
+bifurcation_curve_pct = 94.0
+danger_max_cabal_hold_pct = 15.0
+danger_min_purity_score = 50.0
+healthy_RuleA_min_turnover = 0.80
+healthy_RuleA_min_purity = 65.0
+healthy_RuleB_min_turnover = 0.60
+healthy_RuleB_min_purity = 75.0
+healthy_inner_sell_fraction = 0.60
+healthy_outer_keep_fraction = 0.40
+outer_tp_multiple = 1.50
+outer_peak_drawdown_pct = 0.20
+outer_open_stop_drawdown_pct = 0.25
+timestop_min_gain_pct = 0.10
+emergency_retry_slot_timeout = 2
+priority_fee_escalation_lamports = [50_000, 150_000, 500_000, 1_500_000]
+emergency_slippage_escalation_pct = [0.15, 0.30, 0.60, 1.00]
+
+[exit.profiles.S1]
+max_buy_slippage_pct = 0.10
+tp_pct = 0.45
+trail_activate_pct = 0.25
+trail_drawdown_pct = 0.14
+sl_pct = 0.15
+max_hold_sec = 65
+
+[exit.profiles.S2]
+max_buy_slippage_pct = 0.10
+tp_pct = 0.45
+trail_activate_pct = 0.25
+trail_drawdown_pct = 0.14
+sl_pct = 0.15
+max_hold_sec = 75
+
+[exit.profiles.S3]
+max_buy_slippage_pct = 0.08
+tp_pct = 0.35
+trail_activate_pct = 0.22
+trail_drawdown_pct = 0.12
+sl_pct = 0.14
+max_hold_sec = 120
+
+[graph.master5]
+max_public_bot_tokens_96h = 40
+bundler_min_devs = 2
+bundler_max_devs = 30
+bundler_min_exclusivity = 0.75
+spl_min_devs = 2
+spl_max_devs = 25
+spl_min_exclusivity = 0.50
+louvain_split_dev_threshold = 28
+louvain_resolution = 1.0
+
+[graph.master1]
+min_gas_lamports = 5000
+min_bucket_wallets = 2
+max_bucket_wallets = 30
+min_co_tokens = 2
+min_co_sync_events = 3
+min_cluster_tokens = 3
+max_rugger_grad_rate = 0.0
+min_rugger_offload_ratio = 0.65
+louvain_resolution = 1.0
