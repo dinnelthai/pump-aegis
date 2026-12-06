@@ -73,7 +73,11 @@ def decode_pumpfun_anchor_log_data(
     gas_lamports: int = 5000,
     seq_order: int = 0,
 ) -> Optional[ChainEvent]:
-    """Decode `Program data: <base64>` emitted by `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`."""
+    """Decode `Program data: <base64>` emitted by `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`.
+
+    Supports the full current IDL layouts (TradeEvent with fee/creator/quote fields, CreateEvent v2 with
+    token_program / mayhem / cashback flags) while staying backward-compatible with legacy short layouts.
+    """
     try:
         raw = base64.b64decode(b64_payload)
     except Exception:
@@ -81,35 +85,10 @@ def decode_pumpfun_anchor_log_data(
     if len(raw) < 16:
         return None
     disc = raw[:8]
-
-    # TradeEvent layout: 8B disc | 32B mint | 8B solAmount | 8B tokenAmount | 1B isBuy | 32B user | 8B ts
-    # Optional trailing reserves: 8B vSol | 8B vTok | 8B rSol | 8B rTok (total 121 or 129 bytes)
     if disc == ANCHOR_DISC_TRADE_EVENT and len(raw) >= 97:
-        mint = b58encode_32(raw[8:40])
-        sol_lamports, tok_raw, is_buy = struct.unpack_from("<QQB", raw, 40)
-        user = b58encode_32(raw[57:89])
-        ev_ts = struct.unpack_from("<q", raw, 89)[0]
-        r_tok_ui: Optional[float] = None
-        if len(raw) >= 129:
-            _, _, _, r_tok_raw = struct.unpack_from("<4Q", raw, 97)
-            r_tok_ui = float(r_tok_raw) / 1_000_000.0
-        return ChainEvent(
-            mint=mint,
-            kind=EventKind.BUY if is_buy else EventKind.SELL,
-            slot=slot,
-            block_time=int(ev_ts) if ev_ts > 0 else block_time,
-            seq_order=seq_order,
-            tx_sig=tx_sig,
-            sol_amount=float(sol_lamports) / 1_000_000_000.0,
-            token_amount_ui=float(tok_raw) / 1_000_000.0,
-            raw_lamports=int(sol_lamports),
-            raw_token_units=int(tok_raw),
-            trader_wallet=user,
-            caller=user,
-            ori_sender=user,
-            gas_lamports=gas_lamports,
-            real_token_reserves_ui=r_tok_ui,
-        )
+        return _decode_trade_event(raw, slot, block_time, tx_sig, gas_lamports, seq_order)
+    if disc == ANCHOR_DISC_CREATE_EVENT:
+        return _decode_create_event(raw, slot, block_time, tx_sig, gas_lamports, seq_order)
 
     # CompleteEvent layout: 8B disc | 32B user | 32B mint | 32B bondingCurve | 8B ts
     if disc == ANCHOR_DISC_COMPLETE_EVENT and len(raw) >= 112:
@@ -134,6 +113,205 @@ def decode_pumpfun_anchor_log_data(
     return None
 
 
+class _BorshReader:
+    __slots__ = ("buf", "off")
+
+    def __init__(self, buf: bytes, off: int = 8) -> None:
+        self.buf = buf
+        self.off = off
+
+    def remaining(self) -> int:
+        return len(self.buf) - self.off
+
+    def u8(self) -> int:
+        v = self.buf[self.off]
+        self.off += 1
+        return v
+
+    def boolean(self) -> bool:
+        return self.u8() != 0
+
+    def u16(self) -> int:
+        v = struct.unpack_from("<H", self.buf, self.off)[0]
+        self.off += 2
+        return v
+
+    def u32(self) -> int:
+        v = struct.unpack_from("<I", self.buf, self.off)[0]
+        self.off += 4
+        return v
+
+    def u64(self) -> int:
+        v = struct.unpack_from("<Q", self.buf, self.off)[0]
+        self.off += 8
+        return v
+
+    def i64(self) -> int:
+        v = struct.unpack_from("<q", self.buf, self.off)[0]
+        self.off += 8
+        return v
+
+    def pubkey(self) -> str:
+        if self.remaining() < 32:
+            raise struct.error("short pubkey")
+        v = b58encode_32(self.buf[self.off : self.off + 32])
+        self.off += 32
+        return v
+
+    def string(self) -> str:
+        n = self.u32()
+        if n > 512 or self.remaining() < n:
+            raise struct.error("bad string len")
+        v = self.buf[self.off : self.off + n].decode("utf-8", errors="replace")
+        self.off += n
+        return v
+
+
+def _decode_trade_event(
+    raw: bytes, slot: int, block_time: int, tx_sig: str, gas_lamports: int, seq_order: int
+) -> ChainEvent:
+    # Fixed head: mint | sol_amount | token_amount | is_buy | user | timestamp  (89 bytes after disc)
+    mint = b58encode_32(raw[8:40])
+    sol_lamports, tok_raw, is_buy = struct.unpack_from("<QQB", raw, 40)
+    user = b58encode_32(raw[57:89])
+    ev_ts = struct.unpack_from("<q", raw, 89)[0]
+    ev = ChainEvent(
+        mint=mint,
+        kind=EventKind.BUY if is_buy else EventKind.SELL,
+        slot=slot,
+        block_time=int(ev_ts) if ev_ts > 0 else block_time,
+        seq_order=seq_order,
+        tx_sig=tx_sig,
+        sol_amount=float(sol_lamports) / 1_000_000_000.0,
+        token_amount_ui=float(tok_raw) / 1_000_000.0,
+        raw_lamports=int(sol_lamports),
+        raw_token_units=int(tok_raw),
+        trader_wallet=user,
+        caller=user,
+        ori_sender=user,
+        gas_lamports=gas_lamports,
+    )
+    if len(raw) < 129:
+        return ev
+    v_sol, v_tok, _r_sol, r_tok = struct.unpack_from("<4Q", raw, 97)
+    ev.virtual_sol_reserves_lamports = int(v_sol)
+    ev.virtual_token_reserves_raw = int(v_tok)
+    ev.real_token_reserves_ui = float(r_tok) / 1_000_000.0
+    rd = _BorshReader(raw, 129)
+    try:
+        rd.pubkey()  # fee_recipient
+        fee_bps = rd.u64()
+        rd.u64()  # fee
+        ev.creator = rd.pubkey()
+        creator_fee_bps = rd.u64()
+        rd.u64()  # creator_fee
+        ev.fee_bps_total = int(fee_bps + creator_fee_bps)
+        rd.boolean()  # track_volume
+        rd.u64()
+        rd.u64()
+        rd.u64()
+        rd.i64()
+        ev.ix_name = rd.string()
+        ev.is_mayhem = rd.boolean()
+        cashback_bps = rd.u64()
+        rd.u64()
+        buyback_bps = rd.u64()
+        rd.u64()
+        ev.is_cashback = cashback_bps > 0
+        ev.fee_bps_total = int(fee_bps + creator_fee_bps + buyback_bps)
+        n_sh = rd.u32()
+        if n_sh > 64:
+            raise struct.error("bad shareholders len")
+        rd.off += 34 * n_sh
+        ev.quote_mint = rd.pubkey()
+    except (struct.error, IndexError):
+        pass
+    return ev
+
+
+def _decode_create_event(
+    raw: bytes, slot: int, block_time: int, tx_sig: str, gas_lamports: int, seq_order: int
+) -> Optional[ChainEvent]:
+    rd = _BorshReader(raw, 8)
+    try:
+        rd.string()  # name
+        rd.string()  # symbol
+        rd.string()  # uri
+        mint = rd.pubkey()
+        rd.pubkey()  # bonding_curve
+        user = rd.pubkey()
+        creator = rd.pubkey()
+        ts = rd.i64()
+        v_tok = rd.u64()
+        v_sol = rd.u64()
+        rd.u64()  # real_token_reserves
+        supply_raw = rd.u64()
+    except (struct.error, IndexError):
+        return None
+    ev = ChainEvent(
+        mint=mint,
+        kind=EventKind.MINT,
+        slot=slot,
+        block_time=int(ts) if ts > 0 else block_time,
+        seq_order=seq_order,
+        tx_sig=tx_sig,
+        token_amount_ui=float(supply_raw) / 1_000_000.0,
+        raw_token_units=int(supply_raw),
+        trader_wallet=user,
+        caller=user,
+        ori_sender=user,
+        receiver=mint,
+        gas_lamports=gas_lamports,
+        virtual_sol_reserves_lamports=int(v_sol),
+        virtual_token_reserves_raw=int(v_tok),
+        creator=creator,
+    )
+    try:
+        ev.token_program = rd.pubkey()
+        ev.is_mayhem = rd.boolean()
+        ev.is_cashback = rd.boolean()
+        ev.quote_mint = rd.pubkey()
+    except (struct.error, IndexError):
+        if not ev.token_program:
+            ev.token_program = _LEGACY_TOKEN_PROGRAM
+    return ev
+
+
+_LEGACY_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+_SOL_QUOTE_STRS = frozenset({"", "11111111111111111111111111111111", "So11111111111111111111111111111111111111112"})
+
+
+def decode_program_logs(
+    logs: Iterable[str],
+    slot: int,
+    tx_sig: str = "",
+    gas_lamports: Optional[int] = None,
+    fallback_block_time: int = 0,
+    seq_start: int = 0,
+    source: str = "",
+) -> List[ChainEvent]:
+    """Decode every Pump.fun Anchor event inside one transaction's log messages (order preserved)."""
+    out: List[ChainEvent] = []
+    seq = seq_start
+    gas = int(gas_lamports) if gas_lamports is not None else 5000
+    for line in logs:
+        if not line.startswith("Program data: "):
+            continue
+        seq += 1
+        ev = decode_pumpfun_anchor_log_data(
+            b64_payload=line[len("Program data: ") :].strip(),
+            slot=slot,
+            block_time=fallback_block_time,
+            tx_sig=tx_sig,
+            gas_lamports=gas,
+            seq_order=seq,
+        )
+        if ev is not None:
+            ev.source = source
+            out.append(ev)
+    return out
+
+
 class PurePumpScopeGuard:
     """Chapter 3.2 Pure Pump.fun Inner-Pool 4-Fold Ingestion Guard.
 
@@ -153,6 +331,7 @@ class PurePumpScopeGuard:
         self.rejected_supply_count: int = 0
         self.rejected_opening_price_count: int = 0
         self.rejected_oversize_sol_count: int = 0
+        self.rejected_non_sol_quote_count: int = 0
 
     def allow_event(self, ev: ChainEvent, program_id: Optional[str] = None) -> bool:
         proto = self.cfg.protocol
@@ -165,6 +344,12 @@ class PurePumpScopeGuard:
             return False
 
         if ev.mint in self._rejected_mints:
+            return False
+
+        # Strategy is calibrated on SOL-paired curves only: reject USDC / pump-coin quoted curves.
+        if ev.quote_mint and ev.quote_mint not in _SOL_QUOTE_STRS:
+            self._rejected_mints.add(ev.mint)
+            self.rejected_non_sol_quote_count += 1
             return False
 
         if ev.kind == EventKind.MINT:

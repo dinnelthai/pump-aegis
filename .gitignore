@@ -15,6 +15,11 @@ build/
 *keypair*.json
 *.pem
 *.key
+secrets/
+config/live.toml
+*.db
+*.db-wal
+*.db-shm
 
 # Runtime logs, shadow ledgers & large local replay caches
 runtime_data/

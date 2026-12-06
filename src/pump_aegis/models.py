@@ -65,6 +65,17 @@ class ChainEvent:
     precomputed_vwap_sol_per_m: Optional[float] = None
     precomputed_curve_pct: Optional[float] = None
     precomputed_is_valid_swap: Optional[bool] = None
+    # ---- Live on-chain enrichment (TradeEvent / CreateEvent; zero in offline replay) ----
+    virtual_sol_reserves_lamports: int = 0
+    virtual_token_reserves_raw: int = 0
+    fee_bps_total: int = 0
+    creator: str = ""
+    quote_mint: str = ""
+    token_program: str = ""
+    is_cashback: bool = False
+    is_mayhem: bool = False
+    ix_name: str = ""
+    source: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,12 +190,36 @@ class PositionRecord:
     realized_pnl_pct: float = 0.0
     realized_net_sol: float = 0.0
 
+    # ---- Live execution accounting (exact on-chain lamports / raw token units) ----
+    mode: str = "shadow"
+    token_program: str = ""
+    held_token_raw: int = 0
+    cost_lamports: int = 0
+    proceeds_lamports: int = 0
+    buy_sig: str = ""
+    exit_sigs: List[str] = field(default_factory=list)
+    last_error: str = ""
+
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
         d["state"] = self.state.value
         if self.pending_exit is not None:
             d["pending_exit"] = self.pending_exit.to_dict()
         return d
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "PositionRecord":
+        data = dict(d)
+        data["state"] = PositionLifecycleState(data["state"])
+        pe = data.get("pending_exit")
+        if pe:
+            pe = dict(pe)
+            pe["reason"] = PositionLifecycleState(pe["reason"])
+            data["pending_exit"] = ExitInstruction(**pe)
+        else:
+            data["pending_exit"] = None
+        known = set(cls.__dataclass_fields__.keys())
+        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 @dataclass(slots=True)

@@ -1,0 +1,214 @@
+"""Self-trading bot runner: live multi-source stream -> engine (gates/S1-S3) -> trader (shadow/dryrun/canary/live)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+import signal
+import time
+from typing import Any, Dict, List, Optional
+
+from pump_aegis.chain.keypair_loader import load_keypair
+from pump_aegis.chain.rpc_client import BlockhashCache, MultiRpcClient, RpcEndpoint
+from pump_aegis.config import HotReloadConfigManager
+from pump_aegis.engine import PumpAegisEngine
+from pump_aegis.execution.live_trader import LiveTrader
+from pump_aegis.execution.order_executor import PumpOrderExecutor, TxBroadcaster
+from pump_aegis.ingest.live_sources import MultiSourceStream, build_sources_from_config
+from pump_aegis.live_config import LiveConfig, redact_url
+from pump_aegis.models import PositionRecord
+from pump_aegis.risk.risk_manager import RiskManager
+from pump_aegis.state.persistence import TradeStore
+from pump_aegis.strategy.exit_state_machine import ExitStateMachine
+
+log = logging.getLogger("pump_aegis.runner")
+
+
+def build_rpc(live_cfg: LiveConfig) -> MultiRpcClient:
+    eps = [RpcEndpoint(name=e.name, url=e.http_url, read=e.read, send=e.send) for e in live_cfg.active_rpc_endpoints]
+    return MultiRpcClient(eps)
+
+
+class LiveBotRunner:
+    def __init__(self, live_cfg: LiveConfig, mode: Optional[str] = None, seed_dir: Optional[str] = None) -> None:
+        self.live_cfg = live_cfg
+        self.mode = (mode or live_cfg.run_mode).lower()
+        live_cfg.run_mode = self.mode
+        self.seed_dir = seed_dir
+        self.store = TradeStore(live_cfg.sqlite_path)
+        self.config_manager = HotReloadConfigManager()
+        self.rpc: Optional[MultiRpcClient] = None
+        self.blockhash: Optional[BlockhashCache] = None
+        self.executor: Optional[PumpOrderExecutor] = None
+        self.trader: Optional[LiveTrader] = None
+        self.risk: Optional[RiskManager] = None
+        self.engine: Optional[PumpAegisEngine] = None
+        self.stream: Optional[MultiSourceStream] = None
+        self._tasks: List[asyncio.Task] = []
+        self._stopping = asyncio.Event()
+
+    # ------------------------------------------------------------------ assembly
+    def build(self, with_stream: bool = True) -> PumpAegisEngine:
+        problems = self.live_cfg.validate()
+        if not with_stream:
+            problems = [p for p in problems if "stream source" not in p]
+        if problems:
+            raise SystemExit("live config invalid:\n  - " + "\n  - ".join(problems))
+        scfg = self.live_cfg.stream
+        trader = None
+        if self.mode != "shadow":
+            kp = load_keypair(self.live_cfg.keypair_path or None, self.live_cfg.private_key_env)
+            self.rpc = build_rpc(self.live_cfg)
+            broadcaster = TxBroadcaster(self.live_cfg.active_senders, rpc=self.rpc)
+            self.blockhash = BlockhashCache(self.rpc)
+            self.executor = PumpOrderExecutor(
+                kp, self.rpc, broadcaster, self.blockhash, self.live_cfg.execution, self.live_cfg.sender,
+                simulate_only=(self.mode == "dryrun"),
+            )
+            self.risk = RiskManager(self.live_cfg.risk, self.mode, self.store)
+            cfg = self.config_manager.current
+            trader = LiveTrader(
+                cfg, ExitStateMachine(cfg), self.executor, self.risk, self.store, self.live_cfg, self.mode,
+            )
+            self.trader = trader
+        self.engine = PumpAegisEngine(
+            config_manager=self.config_manager,
+            seed_dir=self.seed_dir,
+            order_sol=self.live_cfg.risk.order_sol,
+            shadow_ledger_path=Path("runtime_data/shadow_live_trades.jsonl"),
+            trader=trader,
+            require_observed_create=scfg.require_observed_create,
+            block_entries_after_gap=scfg.block_entries_after_gap,
+        )
+        self.engine.trading_mode = self.mode
+        if trader is not None:
+            trader.alert_fn = self.engine.signal_hub._send_telegram
+            trader.position_listener = self._on_position_update
+        if with_stream:
+            sources = build_sources_from_config([vars(s) for s in self.live_cfg.active_stream_sources], scfg.commitment)
+            self.stream = MultiSourceStream(
+                sources,
+                self.engine.circuit_breaker,
+                dedup_capacity=scfg.dedup_capacity,
+                stall_gap_sec=scfg.stall_gap_sec,
+                on_gap=lambda _g: self._on_gap(),
+            )
+        return self.engine
+
+    def _on_gap(self) -> None:
+        assert self.engine is not None
+        n = self.engine.mark_data_gap()
+        self.store.record_risk_event("STREAM_GAP", f"pools_tainted={n}")
+        log.warning("stream gap detected: %d pools excluded from auto-entry", n)
+
+    def _on_position_update(self, pos: PositionRecord) -> None:
+        assert self.engine is not None
+        self.engine.signal_hub.record_position_sync(pos)
+        try:
+            asyncio.get_running_loop().create_task(
+                self.engine.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": pos.to_dict()})
+            )
+        except RuntimeError:
+            pass
+
+    def describe(self) -> Dict[str, Any]:
+        c = self.live_cfg
+        return {
+            "mode": self.mode,
+            "config": c.source_path,
+            "rpc_endpoints": [f"{e.name}: {redact_url(e.http_url)}" for e in c.active_rpc_endpoints],
+            "stream_sources": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" for s in c.active_stream_sources],
+            "senders": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" for s in c.active_senders],
+            "risk": vars(c.risk),
+        }
+
+    # ------------------------------------------------------------------ loops
+    async def _consume(self) -> None:
+        assert self.stream is not None and self.engine is not None
+        pid = self.engine.cfg.protocol.pumpfun_program_id
+        async for ev in self.stream.events():
+            await self.engine.process_event_async(ev, program_id=pid)
+
+    async def _sweeper(self) -> None:
+        assert self.engine is not None
+        while not self._stopping.is_set():
+            await asyncio.sleep(30.0)
+            try:
+                self.engine.reload_config_if_changed()
+                self.engine.sweep_dormant_pools(int(time.time()), run_graph_updates=True)
+            except Exception:  # noqa: BLE001
+                log.exception("sweeper failed")
+
+    async def _status_logger(self) -> None:
+        assert self.engine is not None
+        while not self._stopping.is_set():
+            await asyncio.sleep(60.0)
+            snap = self.engine.telemetry_snapshot()
+            st = self.stream.snapshot() if self.stream else {}
+            log.info(
+                "mode=%s events=%s pools=%s signals=%s lag=%.0fms dup=%s trading=%s",
+                self.mode, snap["processed_events"], snap["active_pools_in_ram"], snap["signal_counts"],
+                snap["stream_health"]["heartbeat_lag_ms"], st.get("duplicate_txs"),
+                {k: snap["shadow_trading"].get(k) for k in ("closed_trades", "active_positions", "total_net_sol")},
+            )
+
+    async def start(self, serve: bool = False, host: str = "127.0.0.1", port: int = 8787) -> None:
+        if self.engine is None:
+            self.build()
+        assert self.engine is not None
+        loop = asyncio.get_running_loop()
+        if self.trader is not None:
+            assert self.executor is not None and self.blockhash is not None
+            await self.executor.refresh_balance()
+            await self.blockhash.refresh()
+            restored = await self.trader.recover_open_positions()
+            log.info("wallet %s balance=%s SOL, restored %d open positions", self.executor.wallet_str, self.executor.balance_sol, restored)
+            self._tasks.append(loop.create_task(self.blockhash.run(), name="blockhash"))
+            self._tasks.append(loop.create_task(self.trader.maintenance_loop(self.engine.active_pools), name="maintenance"))
+        self._tasks.append(loop.create_task(self._consume(), name="consume"))
+        self._tasks.append(loop.create_task(self._sweeper(), name="sweeper"))
+        self._tasks.append(loop.create_task(self._status_logger(), name="status"))
+        if serve:
+            import uvicorn
+
+            from pump_aegis.server import create_signal_app
+
+            app = create_signal_app(self.engine)
+            app.state.runner = self
+            server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
+            self._tasks.append(loop.create_task(server.serve(), name="http"))
+
+    async def shutdown(self, flatten: bool = False) -> None:
+        self._stopping.set()
+        if self.trader is not None:
+            self.trader.stop()  # no new entries
+            if flatten:
+                n = await self.trader.flatten_all("SHUTDOWN_FLATTEN")
+                log.warning("flattened %d positions on shutdown", n)
+            await self.trader.drain(timeout=45.0)
+        if self.stream is not None:
+            self.stream.stop()
+        if self.blockhash is not None:
+            self.blockhash.stop()
+        for t in self._tasks:
+            t.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self.executor is not None:
+            await self.executor.broadcaster.close()
+        if self.rpc is not None:
+            await self.rpc.close()
+        self.store.close()
+
+    async def run_forever(self, serve: bool = False, host: str = "127.0.0.1", port: int = 8787, flatten_on_exit: bool = False) -> None:
+        await self.start(serve=serve, host=host, port=port)
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:  # pragma: no cover
+                pass
+        await stop.wait()
+        log.warning("shutdown requested (flatten_on_exit=%s)", flatten_on_exit)
+        await self.shutdown(flatten=flatten_on_exit)

@@ -65,3 +65,55 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
 浏览器打开 `http://127.0.0.1:8787` 即可查看实时共振信号流、六道排雷门拦截漏斗与影子持仓结算账本；传入 `--ws-url wss://mainnet.helius-rpc.com/?api-key=...` 即可直接订阅 Solana 主网 Pump.fun 实时成交流。
+
+
+## 自营 Bot：自动扫盘 + 真实下单（`pump-aegis run`）
+
+完整链路：多源实时流（任意 RPC 组合竞速 + 签名去重）→ CreateEvent/TradeEvent 全量解码 → 6 道致命门 + S1/S2/S3
+→ 资金风控 → `buy_exact_quote_in_v3`（链上强制最高价 = 信号价 × (1+滑点)）→ 确认 + 解析真实成交
+→ 四级退出状态机（失败自动升级优先费/滑点重试）→ 94% 健康分流 → PumpSwap `sell_v2` 外盘 moonbag → SQLite 落账。
+
+### 运行模式
+
+| 模式 | 资金 | 用途 |
+| --- | --- | --- |
+| `shadow` | 0 | 实时数据 + 纸面成交（Phase 2，24–48h 对账信号分布） |
+| `dryrun` | 0 | 真实签名交易仅 `simulateTransaction`（校验账户列表/余额，不花钱） |
+| `canary` | 小额 | 单笔上限 `risk.canary_max_order_sol`（Phase 3） |
+| `live` | 正式 | 按 `risk.order_sol` × 结构倍数下单 |
+
+### 配置
+
+```bash
+cp config/live.example.toml config/live.toml   # gitignored
+cp .env.example .env                            # 填 HELIUS_API_KEY / YELLOWSTONE_GRPC_URL ... 任意子集
+mkdir -p secrets && solana-keygen new -o secrets/bot-keypair.json && chmod 600 secrets/bot-keypair.json
+```
+
+* `[[rpc_endpoints]]`：读写 HTTP RPC，按健康度/延迟自动排序与故障切换。
+* `[[stream_sources]]`：`ws_logs`（任意 RPC 的 logsSubscribe）/ `helius_tx`（含手续费）/ `yellowstone`（gRPC，最低延迟），全部并行竞速。
+* `[[senders]]`：Jito 各区域 / Helius Sender / 任意 RPC；同一笔签名交易广播到全部通道，不会重复成交。
+* `[risk]`：单笔仓位、结构倍数、最大并发、总敞口、日亏损熔断、连亏冷却、钱包保留余额、每小时开仓上限、Kill Switch。
+* `${VAR}` 为空的端点自动跳过；密钥只放 `.env` / `secrets/`，永不入库。
+
+### 命令
+
+```bash
+pump-aegis check                          # 校验配置、加载钱包公钥、探测各 RPC 延迟与余额
+pump-aegis run --mode shadow --serve      # Phase 2 影子盘 + 看盘终端 http://127.0.0.1:8787
+pump-aegis run --mode dryrun              # 真实交易仅模拟
+pump-aegis run --mode canary --yes        # 真金白银（必须 --yes）
+pump-aegis kill-switch on|off|status      # 全局禁止开新仓（已有仓位继续按规则退出）
+pump-aegis positions                      # 持仓 / 最近平仓 / 今日盈亏（SQLite）
+pump-aegis flatten --mode live            # 紧急市价清仓
+```
+
+REST：`GET /api/live`（交易摘要、最近订单、流健康、风控事件）、`POST /api/kill-switch?on=true`、`POST /api/flatten`。
+
+### 实盘安全机制
+
+* 只自动进入**实时观测到 CreateEvent** 的池子（完整创世账本），流中断期间活跃的池子全部排除。
+* 仅交易 SOL 计价、非 cashback 的曲线（v3 指令不支持 cashback 币）。
+* PnL 以钱包真实 lamports 变化计算（含手续费、小费、ATA 租金；全仓卖出同时关闭 ATA 回收租金）。
+* 重启自动从 SQLite 恢复未平仓位并链上对账代币余额；池子休眠/毕业后由维护循环继续强制退出，不会"纸面结算"。
+* Pump.fun 账户布局来自官方 IDL（`config/idl/`），测试逐项校验账户顺序、可写/签名标志与判别符。

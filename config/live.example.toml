@@ -1,0 +1,159 @@
+# ==============================================================================
+# Pump-Aegis Live Bot Configuration (copy to config/live.toml and edit; live.toml is gitignored)
+# Secrets: reference env vars as ${VAR}; put them in .env (gitignored). Never commit keys.
+# Endpoints whose ${VAR} is empty are skipped automatically, so you can keep all providers listed.
+# ==============================================================================
+
+[mode]
+# shadow : live stream + paper fills (Phase 2, zero capital)
+# dryrun : live stream + REAL signed txs sent to simulateTransaction only (validates accounts, no spend)
+# canary : real orders, order size capped at risk.canary_max_order_sol (Phase 3)
+# live   : real orders at configured size (Phase 4)
+# (env PUMP_AEGIS_MODE overrides)
+run_mode = "shadow"
+
+[wallet]
+# Solana CLI JSON keypair (chmod 600) OR base58/JSON secret in the env var below (env wins).
+keypair_path = "secrets/bot-keypair.json"
+private_key_env = "PUMP_AEGIS_PRIVATE_KEY"
+
+[persistence]
+sqlite_path = "runtime_data/pump_aegis.db"
+
+# ------------------------------------------------------------------------------
+# HTTP JSON-RPC endpoints (reads: blockhash/accounts/status; send=true also broadcasts txs)
+# Ranked automatically by health + latency with failover.
+# ------------------------------------------------------------------------------
+[[rpc_endpoints]]
+name = "helius"
+http_url = "https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
+read = true
+send = true
+
+[[rpc_endpoints]]
+name = "triton"
+http_url = "${TRITON_RPC_URL}"
+read = true
+send = true
+
+[[rpc_endpoints]]
+name = "quicknode"
+http_url = "${QUICKNODE_RPC_URL}"
+read = true
+send = true
+
+[[rpc_endpoints]]
+name = "public"
+http_url = "https://api.mainnet-beta.solana.com"
+read = true
+send = false
+enabled = false
+
+# ------------------------------------------------------------------------------
+# Real-time stream sources (all enabled sources race; first arrival wins, dedup by signature)
+# kind: ws_logs (any RPC websocket) | helius_tx (Helius transactionSubscribe) | yellowstone (gRPC)
+# ------------------------------------------------------------------------------
+[[stream_sources]]
+name = "helius-ws"
+kind = "ws_logs"
+url = "wss://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
+
+[[stream_sources]]
+name = "helius-enhanced"
+kind = "helius_tx"
+url = "wss://atlas-mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
+enabled = false
+
+[[stream_sources]]
+name = "triton-grpc"
+kind = "yellowstone"
+url = "${YELLOWSTONE_GRPC_URL}"
+x_token = "${YELLOWSTONE_X_TOKEN}"
+
+[[stream_sources]]
+name = "quicknode-ws"
+kind = "ws_logs"
+url = "${QUICKNODE_WS_URL}"
+
+[stream]
+commitment = "processed"
+dedup_capacity = 200000
+stall_gap_sec = 2.0
+# Only auto-enter pools whose CreateEvent we observed live (full genesis ledger => L1/L1b/S1-A valid)
+require_observed_create = true
+# Pools active during a stream gap have incomplete state -> never auto-enter them
+block_entries_after_gap = true
+
+# ------------------------------------------------------------------------------
+# Transaction senders (the SAME signed tx is broadcast to all -> no double fills)
+# kind: jito | helius_sender | rpc | custom   (jito/helius_sender add a tip transfer)
+# ------------------------------------------------------------------------------
+[[senders]]
+name = "jito-ny"
+kind = "jito"
+url = "https://ny.mainnet.block-engine.jito.wtf/api/v1/transactions"
+
+[[senders]]
+name = "jito-slc"
+kind = "jito"
+url = "https://slc.mainnet.block-engine.jito.wtf/api/v1/transactions"
+
+[[senders]]
+name = "jito-ams"
+kind = "jito"
+url = "https://amsterdam.mainnet.block-engine.jito.wtf/api/v1/transactions"
+enabled = false
+
+[[senders]]
+name = "helius-sender"
+kind = "helius_sender"
+url = "${HELIUS_SENDER_URL}"
+
+[sender]
+# tip_accounts = [...]   # defaults to the 8 public Jito tip accounts
+buy_tip_lamports = 1_000_000
+sell_tip_lamports = 1_000_000
+urgent_tip_multiplier = 2.0
+rebroadcast_interval_ms = 400
+confirm_timeout_sec = 30.0
+confirm_poll_ms = 400
+confirm_commitment = "confirmed"
+
+[execution]
+buy_compute_unit_limit = 140000
+sell_compute_unit_limit = 120000
+amm_sell_compute_unit_limit = 220000
+buy_priority_fee_lamports = 100000
+# Fallback total fee (protocol + creator + buyback) when no TradeEvent fee seen yet
+default_total_fee_bps = 125
+reject_cashback_coins = true
+reject_mayhem_coins = false
+unwrap_wsol_after_amm_sell = true
+moonbag_poll_sec = 2.0
+max_sell_attempts = 6
+wallet_balance_refresh_sec = 10.0
+
+# ------------------------------------------------------------------------------
+# Risk (all hot-reload on restart; kill switch = create the file or POST /api/kill-switch)
+# ------------------------------------------------------------------------------
+[risk]
+order_sol = 0.1
+allowed_structures = ["S1", "S2"]
+structure_size_multipliers = { S1 = 1.0, S2 = 1.0, S3 = 0.6 }
+canary_max_order_sol = 0.2
+max_order_sol = 1.0
+max_concurrent_positions = 3
+max_total_exposure_sol = 1.0
+daily_loss_limit_sol = 1.0
+max_consecutive_losses = 5
+consecutive_loss_cooldown_sec = 1800
+min_wallet_reserve_sol = 0.05
+max_entries_per_hour = 30
+kill_switch_file = "runtime_data/KILL_SWITCH"
+
+[alerts]
+# Uses TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID env vars
+telegram_enabled = false
+notify_fills = true
+notify_errors = true
+notify_risk = true

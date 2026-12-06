@@ -51,7 +51,7 @@ class ShadowPaperTrader:
         self.cancelled_buys: List[PositionRecord] = []
         self._closed_grad_flags: Dict[str, bool] = {}
 
-    def on_bot_signal(self, card: SignalCard) -> Optional[PositionRecord]:
+    def on_bot_signal(self, card: SignalCard, state: Optional[TokenLiveState] = None) -> Optional[PositionRecord]:
         if card.mint in self._pending_buys or card.mint in self.active_positions:
             return None
         pos = self.exit_machine.create_pending_position(card, order_sol=self.order_sol)

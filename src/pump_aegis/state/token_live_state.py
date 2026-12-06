@@ -121,6 +121,16 @@ class TokenLiveState:
         self._spl_bridge_candidates: Set[str] = set()
         self._sync_gas_buckets: Dict[Tuple[int, int, int], Set[str]] = {}
 
+        # 9. Live execution metadata (populated from on-chain TradeEvent / CreateEvent)
+        self.last_v_sol_lamports: int = 0
+        self.last_v_tok_raw: int = 0
+        self.token_program: str = ""
+        self.creator: str = ""
+        self.fee_bps_total: int = 0
+        self.is_cashback: bool = False
+        self.is_mayhem: bool = False
+        self.data_gap: bool = False
+
     # ------------------------------------------------------------------
     # Derived O(1) properties (Chapter 4 formulas)
     # ------------------------------------------------------------------
@@ -205,6 +215,20 @@ class TokenLiveState:
             self.last_event_slot = max(self.last_event_slot, ev.slot)
         if ev.block_time > 0:
             self.last_event_ts = max(self.last_event_ts, ev.block_time)
+
+        if ev.virtual_sol_reserves_lamports > 0 and ev.virtual_token_reserves_raw > 0:
+            self.last_v_sol_lamports = ev.virtual_sol_reserves_lamports
+            self.last_v_tok_raw = ev.virtual_token_reserves_raw
+        if ev.token_program:
+            self.token_program = ev.token_program
+        if ev.creator:
+            self.creator = ev.creator
+        if ev.fee_bps_total > 0:
+            self.fee_bps_total = ev.fee_bps_total
+        if ev.is_cashback:
+            self.is_cashback = True
+        if ev.is_mayhem:
+            self.is_mayhem = True
 
         # 1. Genesis Mint Event (trade_type == 8)
         if ev.kind == EventKind.MINT:

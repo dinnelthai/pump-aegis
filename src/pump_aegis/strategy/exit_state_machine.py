@@ -267,7 +267,14 @@ class ExitStateMachine:
         slots_waited = current_slot - inst.trigger_slot
         if slots_waited < ex_cfg.emergency_retry_slot_timeout * inst.attempt:
             return None
+        return self.escalate_now(pos)
 
+    def escalate_now(self, pos: PositionRecord) -> Optional[ExitInstruction]:
+        """Unconditionally escalate the in-flight exit (used by live executor after a failed/expired sell)."""
+        inst = pos.pending_exit
+        if inst is None:
+            return None
+        ex_cfg = self.cfg.exit
         fees = ex_cfg.priority_fee_escalation_lamports
         slips = ex_cfg.emergency_slippage_escalation_pct
         next_attempt = inst.attempt + 1

@@ -1,0 +1,251 @@
+"""Live trading configuration (`config/live.toml`): RPC / stream / sender endpoints, wallet, risk & execution.
+
+* Any value may reference environment variables as ``${VAR}`` (a local ``.env`` file is auto-loaded).
+* Endpoints are plain lists, so any RPC provider combination works (Helius, Triton, QuickNode, Alchemy, ...).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import re
+import tomllib
+from typing import Any, Dict, List, Optional, Tuple
+
+from pump_aegis.chain.constants import DEFAULT_JITO_TIP_ACCOUNTS
+
+_ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+VALID_MODES = ("shadow", "dryrun", "canary", "live")
+
+
+def load_dotenv(path: str | Path = ".env") -> None:
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip().removeprefix("export ").strip()
+        v = v.strip().strip('"').strip("'")
+        os.environ.setdefault(k, v)
+
+
+def _interp(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return _ENV_RE.sub(lambda m: os.environ.get(m.group(1), ""), obj)
+    if isinstance(obj, list):
+        return [_interp(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _interp(v) for k, v in obj.items()}
+    return obj
+
+
+def _unresolved(url: str) -> bool:
+    """True when env interpolation left an empty api key (e.g. `...api-key=`)."""
+    return (not url) or url.endswith("=") or "//:" in url
+
+
+@dataclass
+class RpcEndpointCfg:
+    name: str
+    http_url: str
+    read: bool = True
+    send: bool = True
+    enabled: bool = True
+
+
+@dataclass
+class StreamSourceCfg:
+    name: str
+    kind: str  # ws_logs | helius_tx | yellowstone
+    url: str
+    x_token: str = ""
+    enabled: bool = True
+    commitment: str = ""
+
+
+@dataclass
+class SenderCfg:
+    name: str
+    kind: str  # rpc | jito | helius_sender | custom
+    url: str
+    enabled: bool = True
+    requires_tip: bool = False
+
+
+@dataclass
+class StreamCfg:
+    commitment: str = "processed"
+    dedup_capacity: int = 200_000
+    stall_gap_sec: float = 2.0
+    require_observed_create: bool = True
+    block_entries_after_gap: bool = True
+
+
+@dataclass
+class SenderSettings:
+    tip_accounts: Tuple[str, ...] = DEFAULT_JITO_TIP_ACCOUNTS
+    buy_tip_lamports: int = 1_000_000
+    sell_tip_lamports: int = 1_000_000
+    urgent_tip_multiplier: float = 2.0
+    rebroadcast_interval_ms: int = 400
+    confirm_timeout_sec: float = 30.0
+    confirm_poll_ms: int = 400
+    confirm_commitment: str = "confirmed"
+
+
+@dataclass
+class ExecutionCfg:
+    buy_compute_unit_limit: int = 140_000
+    sell_compute_unit_limit: int = 120_000
+    amm_sell_compute_unit_limit: int = 220_000
+    buy_priority_fee_lamports: int = 100_000
+    default_total_fee_bps: int = 125
+    reject_cashback_coins: bool = True
+    reject_mayhem_coins: bool = False
+    unwrap_wsol_after_amm_sell: bool = True
+    moonbag_poll_sec: float = 2.0
+    max_sell_attempts: int = 6
+    wallet_balance_refresh_sec: float = 10.0
+
+
+@dataclass
+class RiskCfg:
+    order_sol: float = 0.1
+    structure_size_multipliers: Dict[str, float] = field(default_factory=lambda: {"S1": 1.0, "S2": 1.0, "S3": 0.6})
+    allowed_structures: Tuple[str, ...] = ("S1", "S2")
+    canary_max_order_sol: float = 0.2
+    max_order_sol: float = 1.0
+    max_concurrent_positions: int = 3
+    max_total_exposure_sol: float = 1.0
+    daily_loss_limit_sol: float = 1.0
+    max_consecutive_losses: int = 5
+    consecutive_loss_cooldown_sec: int = 1800
+    min_wallet_reserve_sol: float = 0.05
+    max_entries_per_hour: int = 30
+    kill_switch_file: str = "runtime_data/KILL_SWITCH"
+
+
+@dataclass
+class AlertsCfg:
+    telegram_enabled: bool = False
+    notify_fills: bool = True
+    notify_errors: bool = True
+    notify_risk: bool = True
+
+
+@dataclass
+class LiveConfig:
+    run_mode: str = "shadow"
+    keypair_path: str = ""
+    private_key_env: str = "PUMP_AEGIS_PRIVATE_KEY"
+    sqlite_path: str = "runtime_data/pump_aegis.db"
+    rpc_endpoints: List[RpcEndpointCfg] = field(default_factory=list)
+    stream_sources: List[StreamSourceCfg] = field(default_factory=list)
+    senders: List[SenderCfg] = field(default_factory=list)
+    stream: StreamCfg = field(default_factory=StreamCfg)
+    sender: SenderSettings = field(default_factory=SenderSettings)
+    execution: ExecutionCfg = field(default_factory=ExecutionCfg)
+    risk: RiskCfg = field(default_factory=RiskCfg)
+    alerts: AlertsCfg = field(default_factory=AlertsCfg)
+    source_path: str = ""
+
+    # ------------------------------------------------------------------
+    @property
+    def active_rpc_endpoints(self) -> List[RpcEndpointCfg]:
+        return [e for e in self.rpc_endpoints if e.enabled and not _unresolved(e.http_url)]
+
+    @property
+    def active_stream_sources(self) -> List[StreamSourceCfg]:
+        return [s for s in self.stream_sources if s.enabled and not _unresolved(s.url)]
+
+    @property
+    def active_senders(self) -> List[SenderCfg]:
+        return [s for s in self.senders if s.enabled and not _unresolved(s.url)]
+
+    def validate(self) -> List[str]:
+        problems: List[str] = []
+        if self.run_mode not in VALID_MODES:
+            problems.append(f"run_mode must be one of {VALID_MODES}")
+        if not self.active_stream_sources:
+            problems.append("no enabled stream source with a resolved url")
+        if self.run_mode != "shadow":
+            if not self.active_rpc_endpoints:
+                problems.append("no enabled rpc endpoint with a resolved http_url")
+            if self.run_mode in ("canary", "live") and not (
+                self.active_senders or any(e.send for e in self.active_rpc_endpoints)
+            ):
+                problems.append("no sender / send-capable rpc endpoint configured")
+            if not (self.keypair_path or os.environ.get(self.private_key_env, "")):
+                problems.append("wallet not configured (wallet.keypair_path or private key env)")
+        r = self.risk
+        if r.order_sol <= 0 or r.order_sol > r.max_order_sol:
+            problems.append("risk.order_sol must be in (0, risk.max_order_sol]")
+        return problems
+
+
+def _sec(raw: Dict[str, Any], key: str) -> Dict[str, Any]:
+    v = raw.get(key, {})
+    return v if isinstance(v, dict) else {}
+
+
+def _fill(cls: Any, data: Dict[str, Any]) -> Any:
+    known = set(cls.__dataclass_fields__.keys())
+    kwargs = {}
+    for k, v in data.items():
+        if k not in known:
+            continue
+        if isinstance(v, list) and k in ("tip_accounts", "allowed_structures"):
+            v = tuple(v)
+        kwargs[k] = v
+    return cls(**kwargs)
+
+
+def load_live_config(path: str | Path | None = None, dotenv_path: str | Path = ".env") -> LiveConfig:
+    load_dotenv(dotenv_path)
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates = [Path(path)] if path else [repo_root / "config" / "live.toml", repo_root / "config" / "live.example.toml"]
+    cfg_path = next((p for p in candidates if p.exists()), None)
+    if cfg_path is None:
+        raise FileNotFoundError(f"live config not found: {[str(c) for c in candidates]}")
+    raw = _interp(tomllib.loads(cfg_path.read_text(encoding="utf-8")))
+
+    mode = _sec(raw, "mode")
+    wallet = _sec(raw, "wallet")
+    persist = _sec(raw, "persistence")
+    cfg = LiveConfig(
+        run_mode=str(os.environ.get("PUMP_AEGIS_MODE") or mode.get("run_mode", "shadow")).lower(),
+        keypair_path=str(wallet.get("keypair_path", "")),
+        private_key_env=str(wallet.get("private_key_env", "PUMP_AEGIS_PRIVATE_KEY")),
+        sqlite_path=str(persist.get("sqlite_path", "runtime_data/pump_aegis.db")),
+        rpc_endpoints=[_fill(RpcEndpointCfg, e) for e in raw.get("rpc_endpoints", [])],
+        stream_sources=[_fill(StreamSourceCfg, e) for e in raw.get("stream_sources", [])],
+        senders=[_fill(SenderCfg, e) for e in raw.get("senders", [])],
+        stream=_fill(StreamCfg, _sec(raw, "stream")),
+        sender=_fill(SenderSettings, _sec(raw, "sender")),
+        execution=_fill(ExecutionCfg, _sec(raw, "execution")),
+        risk=_fill(RiskCfg, _sec(raw, "risk")),
+        alerts=_fill(AlertsCfg, _sec(raw, "alerts")),
+        source_path=str(cfg_path),
+    )
+    if not cfg.sender.tip_accounts:
+        cfg.sender.tip_accounts = DEFAULT_JITO_TIP_ACCOUNTS
+    return cfg
+
+
+def redact_url(url: str) -> str:
+    """Hide api keys / tokens when printing endpoint info."""
+    url = re.sub(r"(api[-_]?key=)[^&]+", r"\1***", url, flags=re.I)
+    url = re.sub(r"(token=)[^&]+", r"\1***", url, flags=re.I)
+    return re.sub(r"(https?://[^/]+/)([A-Za-z0-9]{24,})", r"\1***", url)
+
+
+def find_sender_tip_requirement(cfg: LiveConfig) -> bool:
+    return any(s.requires_tip or s.kind in ("jito", "helius_sender") for s in cfg.active_senders)
+
+
+def optional_str(v: Optional[str]) -> str:
+    return v or ""

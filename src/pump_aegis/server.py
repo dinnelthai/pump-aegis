@@ -74,6 +74,34 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
             }
         )
 
+    @app.get("/api/live")
+    async def get_live() -> JSONResponse:
+        trader = eng.trader
+        runner = getattr(app.state, "runner", None)
+        out: Dict[str, Any] = {"mode": eng.trading_mode, "summary": trader.summary()}
+        if hasattr(trader, "order_log"):
+            out["recent_orders"] = list(trader.order_log)[:50]
+        if runner is not None and runner.stream is not None:
+            out["stream"] = runner.stream.snapshot()
+        if runner is not None:
+            out["recent_risk_events"] = runner.store.recent_risk_events(30)
+        return JSONResponse(out)
+
+    @app.post("/api/kill-switch")
+    async def kill_switch(on: bool = Query(default=True), reason: str = Query(default="api")) -> JSONResponse:
+        risk = getattr(eng.trader, "risk", None)
+        if risk is None:
+            return JSONResponse({"error": "kill switch only available in dryrun/canary/live"}, status_code=400)
+        risk.set_kill_switch(on, reason)
+        return JSONResponse({"kill_switch": risk.kill_switch_active()})
+
+    @app.post("/api/flatten")
+    async def flatten() -> JSONResponse:
+        if not hasattr(eng.trader, "flatten_all"):
+            return JSONResponse({"error": "flatten only available in dryrun/canary/live"}, status_code=400)
+        n = await eng.trader.flatten_all("API_FLATTEN")
+        return JSONResponse({"flattened": n})
+
     @app.post("/api/reload-config")
     async def reload_config() -> JSONResponse:
         changed = eng.reload_config_if_changed()

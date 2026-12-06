@@ -32,6 +32,9 @@ class PumpAegisEngine:
         order_sol: float = 0.25,
         shadow_ledger_path: str | Path | None = None,
         enforce_buy_slippage_guard: bool = True,
+        trader: Optional[Any] = None,
+        require_observed_create: bool = False,
+        block_entries_after_gap: bool = False,
     ) -> None:
         self.config_manager = config_manager or HotReloadConfigManager()
         self.cfg: StrategyConfig = self.config_manager.current
@@ -48,13 +51,22 @@ class PumpAegisEngine:
             self.cfg, circuit_breaker=self.circuit_breaker, telemetry=self.gate_telemetry
         )
         self.exit_machine = ExitStateMachine(self.cfg)
-        self.shadow_trader = ShadowPaperTrader(
+        # Trader = ShadowPaperTrader (replay / shadow) or LiveTrader (dryrun / canary / live).
+        # `shadow_trader` kept as a backward-compatible alias used by server & tests.
+        self.trader = trader if trader is not None else ShadowPaperTrader(
             self.cfg,
             self.exit_machine,
             order_sol=order_sol,
             ledger_path=shadow_ledger_path,
             enforce_buy_slippage_guard=enforce_buy_slippage_guard,
         )
+        if trader is not None and hasattr(trader, "exit_machine"):
+            self.exit_machine = trader.exit_machine
+        self.shadow_trader = self.trader
+        self.trading_mode: str = getattr(self.trader, "mode", "shadow")
+        self.require_observed_create = require_observed_create
+        self.block_entries_after_gap = block_entries_after_gap
+        self.live_guard_blocks: Dict[str, int] = {"NO_OBSERVED_CREATE": 0, "DATA_GAP": 0}
         self.signal_hub = SignalPushHub()
         self.graph_updater = SyndicateGraphUpdater(self.cfg, self.reputation)
 
@@ -123,8 +135,15 @@ class PumpAegisEngine:
         for card in cards:
             self.emitted_signals.append(card)
             self.signal_hub.record_signal_sync(card)
+            if "BOT" in card.target_channels:
+                if self.require_observed_create and not state.has_genesis_mint:
+                    self.live_guard_blocks["NO_OBSERVED_CREATE"] += 1
+                    continue
+                if self.block_entries_after_gap and state.data_gap:
+                    self.live_guard_blocks["DATA_GAP"] += 1
+                    continue
             if "BOT" in card.target_channels and self.evaluator.mark_bot_entered(state):
-                pos = self.shadow_trader.on_bot_signal(card)
+                pos = self.shadow_trader.on_bot_signal(card, state)
                 if pos is not None:
                     self.signal_hub.record_position_sync(pos)
 
@@ -144,6 +163,12 @@ class PumpAegisEngine:
             latest_pos = self.shadow_trader.closed_positions[-1]
             await self.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": latest_pos.to_dict()})
         return cards
+
+    def mark_data_gap(self) -> int:
+        """Stream gap detected: every in-RAM pool has an incomplete ledger -> exclude from auto-entries."""
+        for st in self.active_pools.values():
+            st.data_gap = True
+        return len(self.active_pools)
 
     def sweep_dormant_pools(self, now_ts: int, run_graph_updates: bool = True) -> int:
         """Archive pools silent >= 15 minutes (`900s`), settle residual positions, and free RAM."""
@@ -270,6 +295,8 @@ class PumpAegisEngine:
             "lethal_gates": self.gate_telemetry.snapshot(),
             "signal_counts": {k: len(v) for k, v in sigs.items()},
             "signals_by_structure": sigs,
+            "trading_mode": self.trading_mode,
+            "live_guard_blocks": dict(self.live_guard_blocks),
             "shadow_trading": self.shadow_trader.summary(),
             "graph_worker": {
                 "archived_pools": self.graph_updater.archived_pools_count,
