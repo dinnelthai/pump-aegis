@@ -50,6 +50,17 @@ class ShadowPaperTrader:
         self.closed_positions: List[PositionRecord] = []
         self.cancelled_buys: List[PositionRecord] = []
         self._closed_grad_flags: Dict[str, bool] = {}
+        if self.ledger_path is not None and self.ledger_path.exists():
+            try:
+                for raw_line in self.ledger_path.read_bytes().splitlines()[-500:]:
+                    if not raw_line.strip():
+                        continue
+                    obj = orjson.loads(raw_line)
+                    rec = PositionRecord.from_dict(obj)
+                    self.closed_positions.append(rec)
+                    self._closed_grad_flags[rec.mint] = bool(obj.get("is_graduated", False))
+            except Exception:
+                pass
 
     def on_bot_signal(self, card: SignalCard, state: Optional[TokenLiveState] = None) -> Optional[PositionRecord]:
         if card.mint in self._pending_buys or card.mint in self.active_positions:

@@ -1209,11 +1209,18 @@
 
     function renderGates(summary) {
       const el = document.getElementById('gate-bars');
-      const total = Number(summary?.total_blocked || 0);
+      const counts = summary?.by_gate || {
+        L1B_BURNER_BRIDGE: summary?.blocked_L1b_burner_bridge || 0,
+        L2_STEALTH_SPL: summary?.blocked_L2_stealth_spl || 0,
+        L3_RUGGER_CABAL: summary?.blocked_L3_rugger_cabal || 0,
+        L4_MID_BLEED: summary?.blocked_L4_mid_bleed || 0,
+        L1_FACTORY_DEV: summary?.blocked_L1_factory_dev || 0,
+        L5_FAKE_WASH: summary?.blocked_L5_fake_wash || 0
+      };
+      const total = Number(summary?.total_blocked ?? Object.values(counts).reduce((a, b) => a + Number(b || 0), 0));
       liveGateTotal = total;
       document.getElementById('kpi-blocked').textContent = total.toLocaleString();
       document.getElementById('gate-total-lbl').textContent = total.toLocaleString();
-      const counts = summary?.by_gate || {};
       document.getElementById('kpi-l1b').textContent = Number(counts.L1B_BURNER_BRIDGE || 0).toLocaleString();
 
       const rows = [
@@ -1289,13 +1296,14 @@
 
     function applyStatusSnapshot(st) {
       if (!st) return;
-      document.getElementById('hdr-pools').textContent = st.active_pools ?? 0;
+      document.getElementById('hdr-pools').textContent = st.active_pools_in_ram ?? st.active_pools ?? 0;
       document.getElementById('hdr-schema').textContent = st.schema_version || '2.2.0';
-      if (st.reputation?.burner_watchlist_size) {
-        document.getElementById('hdr-watch').textContent = Number(st.reputation.burner_watchlist_size).toLocaleString();
+      const watchSize = st.reputation?.syndicate_wallets_total || st.reputation?.burner_watchlist_size;
+      if (watchSize) {
+        document.getElementById('hdr-watch').textContent = Number(watchSize).toLocaleString();
       }
-      if (st.gate_telemetry) renderGates(st.gate_telemetry);
-      const sum = st.trader || st.shadow_trader || {};
+      if (st.lethal_gates || st.gate_telemetry) renderGates(st.lethal_gates || st.gate_telemetry);
+      const sum = st.live_trading || st.shadow_trading || st.trader || st.shadow_trader || {};
       const pnl = Number(sum.total_net_sol || 0);
       const pnlEl = document.getElementById('kpi-pnl');
       pnlEl.textContent = (pnl >= 0 ? '+' : '') + pnl.toFixed(3);

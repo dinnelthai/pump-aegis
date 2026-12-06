@@ -257,10 +257,10 @@ def load_live_config(path: str | Path | None = None, dotenv_path: str | Path = "
 
 
 def redact_url(url: str) -> str:
-    """Hide api keys / tokens when printing endpoint info."""
-    url = re.sub(r"(api[-_]?key=)[^&]+", r"\1***", url, flags=re.I)
-    url = re.sub(r"(token=)[^&]+", r"\1***", url, flags=re.I)
-    return re.sub(r"/([A-Za-z0-9_\-]{24,})(?=/|\?|$)", "/***", url)
+    """Hide api keys / tokens when printing endpoint info or error messages."""
+    url = re.sub(r"(api[-_]?key=)[^&\s\"')]+", r"\1***", url, flags=re.I)
+    url = re.sub(r"(token=)[^&\s\"')]+", r"\1***", url, flags=re.I)
+    return re.sub(r"/([A-Za-z0-9_\-]{24,})(?=/|\?|\s|\"|'|\)|$)", "/***", url)
 
 
 def find_sender_tip_requirement(cfg: LiveConfig) -> bool:

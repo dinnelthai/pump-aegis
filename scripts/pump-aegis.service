@@ -1,0 +1,19 @@
+[Unit]
+Description=Pump-Aegis v2.2 Solana Auto-Bot & OMEGA Terminal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/pump-aegis
+EnvironmentFile=/opt/pump-aegis/.env
+ExecStart=/opt/pump-aegis/.venv/bin/pump-aegis run --config /opt/pump-aegis/config/live.toml --serve --host 127.0.0.1 --port 8787 --yes
+Restart=always
+RestartSec=5
+TimeoutStopSec=55
+KillSignal=SIGINT
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

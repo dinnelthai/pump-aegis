@@ -89,7 +89,9 @@ class BaseSource:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
-                self.stats.last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
+                from pump_aegis.live_config import redact_url
+
+                self.stats.last_error = f"{type(exc).__name__}: {redact_url(str(exc))[:160]}"
                 log.warning("source %s disconnected: %s", self.name, self.stats.last_error)
             self.stats.connected = False
             if self._stop:
