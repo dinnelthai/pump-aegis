@@ -81,6 +81,7 @@ class LiveBotRunner:
             trader = LiveTrader(
                 cfg, ExitStateMachine(cfg), self.executor, self.risk, self.store, self.live_cfg, self.mode,
             )
+            trader.audit = self.audit
             self.trader = trader
         else:
             self.risk = RiskManager(self.live_cfg.risk, "shadow", self.store)
@@ -96,6 +97,7 @@ class LiveBotRunner:
                     simulate_only=True,
                 )
             sim_init_sol = float(os.environ.get("SIM_INITIAL_SOL", "2.0"))
+            live_timeout_slots = max(3, int(round(self.live_cfg.sender.buy_confirm_timeout_sec / 0.4)))
             trader = ShadowPaperTrader(
                 cfg,
                 ExitStateMachine(cfg),
@@ -104,6 +106,7 @@ class LiveBotRunner:
                 initial_balance_sol=sim_init_sol,
                 risk=self.risk,
                 audit=self.audit,
+                live_pending_timeout_slots=live_timeout_slots,
             )
             self.trader = trader
         self.engine = PumpAegisEngine(

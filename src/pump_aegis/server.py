@@ -90,19 +90,35 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
     def _enrich_position(p: Any) -> Dict[str, Any]:
         d = p.to_dict()
         st = eng.active_pools.get(p.mint)
+        trader = eng.trader
+        fallback_p = (
+            getattr(trader, "_amm_prices", {}).get(p.mint)
+            or getattr(trader, "_last_prices", {}).get(p.mint)
+            or p.outer_peak_price
+            or 0.0
+        )
         if st is not None:
             d["live_curve_pct"] = round(st.curve_pct, 2)
             d["live_price_sol_per_m"] = st.last_price_sol_per_m
-            d["outer_last_price_sol_per_m"] = st.outer_last_price_sol_per_m
+            d["outer_last_price_sol_per_m"] = st.outer_last_price_sol_per_m or fallback_p
             d["s01_first_sell_fired"] = st.s01_first_sell_fired
             if not d.get("token_symbol") and st.token_symbol:
                 d["token_symbol"] = st.token_symbol
             if not d.get("token_name") and st.token_name:
                 d["token_name"] = st.token_name
-            ref_p = st.outer_last_price_sol_per_m if (st.is_outer_pool and st.outer_last_price_sol_per_m > 0) else st.last_price_sol_per_m
-            entry_p = p.fill_price_sol_per_m or p.signal_price_sol_per_m
-            if ref_p > 0 and entry_p > 0:
-                d["unrealized_pnl_pct"] = round(((ref_p / entry_p) - 1.0) * 100.0, 2)
+            ref_p = (
+                (st.outer_last_price_sol_per_m or fallback_p)
+                if (st.is_outer_pool or d.get("state") == "HOLDING_OUTER_MOONBAG")
+                else st.last_price_sol_per_m
+            )
+        else:
+            if d.get("state") == "HOLDING_OUTER_MOONBAG":
+                d["live_curve_pct"] = 100.0
+                d["outer_last_price_sol_per_m"] = fallback_p
+            ref_p = fallback_p
+        entry_p = p.fill_price_sol_per_m or p.signal_price_sol_per_m
+        if ref_p > 0 and entry_p > 0:
+            d["unrealized_pnl_pct"] = round(((ref_p / entry_p) - 1.0) * 100.0, 2)
         return d
 
     def _compute_attribution() -> list[Dict[str, Any]]:
@@ -256,6 +272,11 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
 
     @app.post("/api/replay-demo", dependencies=[Depends(require_control_auth)])
     async def start_replay_demo(speed_ms: int = Query(default=2, ge=0, le=100)) -> JSONResponse:
+        if getattr(app.state, "runner", None) is not None:
+            return JSONResponse(
+                {"error": "replay-demo is disabled while connected to live mainnet stream"},
+                status_code=409,
+            )
         task = app.state.replay_task
         if task is not None and not task.done():
             return JSONResponse({"status": "already_running"})
@@ -344,7 +365,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
                 msg = await ws.receive_text()
                 if msg == "ping":
                     await ws.send_json({"type": "PONG"})
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.CancelledError):
             pass
         finally:
             eng.signal_hub.unregister_ws(ws)

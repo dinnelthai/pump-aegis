@@ -544,3 +544,68 @@ def test_shadow_realistic_bankroll_and_diagnostics_funnel(tmp_path: Path) -> Non
     diag_http = client.get("/api/diagnostics")
     assert diag_http.status_code == 200
     assert diag_http.json()["funnel_counts"]["POSITION_CLOSED"] == 1
+
+
+def test_code_review_hardening_fixes(tmp_path: Path) -> None:
+    """Verify no _last_prices leak, 5-slot live fill window, outer moonbag archive protection, and 409 replay guard."""
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+
+    from pump_aegis.engine import PumpAegisEngine
+    from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
+    from pump_aegis.server import create_signal_app
+
+    cfg = StrategyConfig.load()
+    sh = ShadowPaperTrader(
+        cfg,
+        ExitStateMachine(cfg),
+        order_sol=0.10,
+        initial_balance_sol=2.0,
+        live_pending_timeout_slots=5,
+    )
+    eng = PumpAegisEngine(trader=sh)
+
+    # 1. Unbought tokens must NOT populate sh._last_prices (zero memory leak)
+    other_mint = "Unbought1111111111111111111111111111111pump"
+    st_other = TokenLiveState(other_mint, cfg, eng.reputation)
+    t_other = st_other.apply_event(ChainEvent(mint=other_mint, kind=EventKind.BUY, slot=10, block_time=100, sol_amount=1.0, token_amount_ui=30_000_000.0, trader_wallet="W111111111111111111111111111111111111111111"))
+    sh.on_tick(st_other, t_other, 10, 100)
+    assert other_mint not in sh._last_prices
+
+    # 2. 4-slot (1.6s) swap lag fills cleanly under live_pending_timeout_slots=5 instead of timing out at 2 slots
+    st = TokenLiveState(MINT, cfg, eng.reputation)
+    st.last_price_sol_per_m = 0.04
+    eng.active_pools[MINT] = st
+    card = _card(MINT, 0.04)
+    pos = sh.on_bot_signal(card, st)
+    assert pos is not None
+    t_fill = st.apply_event(ChainEvent(mint=MINT, kind=EventKind.BUY, slot=card.slot + 4, block_time=card.block_time + 2, sol_amount=0.4, token_amount_ui=10_000_000.0, trader_wallet="W222222222222222222222222222222222222222222"))
+    sh.on_tick(st, t_fill, card.slot + 4, card.block_time + 2)
+    assert MINT in sh.active_positions
+
+    # 3. Transition to HOLDING_OUTER_MOONBAG and verify 15m inner-curve archive does NOT close outer moonbag
+    pos.state = PositionLifecycleState.HOLDING_OUTER_MOONBAG
+    pos.remaining_fraction = 0.40
+    pos.outer_open_price = 0.10
+    pos.outer_peak_price = 0.30
+    sh._last_prices[MINT] = 0.25
+    assert sh.force_settle_dormant_pool(st) is None
+    assert MINT in sh.active_positions
+
+    # Remove inner pool from active_pools and verify /api/positions still computes unrealized_pnl_pct from outer fallback
+    eng.active_pools.pop(MINT, None)
+    app = create_signal_app(eng, api_token="tok")
+    app.state.runner = SimpleNamespace(audit=None, stream=None)
+    client = TestClient(app)
+    pos_json = client.get("/api/positions").json()
+    assert len(pos_json["active"]) == 1
+    assert pos_json["active"][0]["unrealized_pnl_pct"] > 0
+
+    # 4. /api/replay-demo is blocked (409) when live stream runner is attached
+    rep_res = client.post("/api/replay-demo", headers={"X-Aegis-Token": "tok"})
+    assert rep_res.status_code == 409
+
+    # 5. Single-mint close works cleanly even after inner pool was evicted from active_pools
+    cl_res = client.post(f"/api/positions/{MINT}/close", headers={"X-Aegis-Token": "tok"})
+    assert cl_res.status_code == 200 and cl_res.json()["closed"] is True
+    assert MINT not in sh._last_prices

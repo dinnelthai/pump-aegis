@@ -399,7 +399,7 @@
         </div>
 
         <button onclick="runOmegaPromo()" class="btn btn-omega">🎬 12秒大片</button>
-        <button onclick="triggerReplayDemo()" class="btn btn-cyan hide-in-cinema" title="从后端回放真实 OOS 样本流">▶ 实盘回放</button>
+        <button id="btn-replay-demo" onclick="triggerReplayDemo()" class="btn btn-cyan hide-in-cinema" title="从后端回放真实 OOS 样本流">▶ 实盘回放</button>
         <button onclick="triggerRugBarrage()" class="btn btn-danger hide-in-cinema">⚡ 毒盘齐射</button>
         <button onclick="triggerRocket30x()" class="btn btn-amber hide-in-cinema">🚀 冲击30x</button>
         <button id="btn-audio" onclick="toggleAudio()" class="btn mono">🔇 音效</button>
@@ -1494,6 +1494,10 @@
         if (!liveMoonbagMint && !demoModeActive) {
           document.getElementById('moon-sol').textContent = exp.toFixed(3) + '◎';
         }
+      }
+      if (live.stream) {
+        const rb = document.getElementById('btn-replay-demo');
+        if (rb) rb.classList.add('hidden');
       }
       if (live.stream?.last_slot) {
         document.getElementById('hdr-slot').textContent = '#' + Number(live.stream.last_slot).toLocaleString();

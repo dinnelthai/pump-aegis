@@ -62,6 +62,7 @@ class LiveTrader:
         self.mode = mode
         self.alert_fn = alert_fn
         self.position_listener: Optional[PositionListener] = None
+        self.audit: Optional[Any] = None
 
         self._pending_buys: Dict[str, PositionRecord] = {}
         # Latches 0ms insider first-sell / zero-buy dump events arriving while buy confirmation is in-flight!
@@ -186,6 +187,17 @@ class LiveTrader:
         )
         if not decision.ok:
             self.rejected_signals += 1
+            if self.audit is not None:
+                self.audit.record_decision(
+                    "ENTRY_REJECTED",
+                    mint=mint,
+                    symbol=card.token_symbol,
+                    structure=card.structure,
+                    branch=card.branch,
+                    reason=decision.reason,
+                    wallet_balance_sol=self.executor.balance_sol,
+                    open_exposure_sol=self.open_exposure_sol(),
+                )
             if decision.reason.startswith(("DAILY_LOSS", "KILL_SWITCH", "LOSS_STREAK")):
                 self._alert(f"entry blocked {mint[:8]}… {decision.reason}", "risk")
             return None
@@ -196,6 +208,18 @@ class LiveTrader:
         self._pending_emergency_notes.pop(mint, None)
         self.risk.record_entry()
         self.store.upsert_position(pos)
+        if self.audit is not None:
+            self.audit.record_decision(
+                "PENDING_BUY_CREATED",
+                mint=mint,
+                symbol=card.token_symbol,
+                structure=card.structure,
+                branch=card.branch,
+                order_sol=decision.order_sol,
+                signal_slot=card.slot,
+                signal_price=card.signal_price_sol_per_m,
+                max_buy_slippage_pct=pos.max_buy_slippage_pct,
+            )
         self._spawn(self._run_buy(pos), f"buy:{mint[:8]}")
         return pos
 
@@ -308,6 +332,23 @@ class LiveTrader:
                 fill_price_sol_per_m=price,
             )
             self.active_positions[mint] = pos
+            if self.audit is not None:
+                slip_pct = ((price / pos.signal_price_sol_per_m) - 1.0) * 100.0 if pos.signal_price_sol_per_m > 0 else 0.0
+                self.audit.record_decision(
+                    "BUY_FILLED",
+                    mint=mint,
+                    symbol=pos.token_symbol,
+                    structure=pos.structure,
+                    branch=pos.branch,
+                    order_sol=round(cost / 1e9, 6),
+                    fill_slot=fill_slot,
+                    slot_lag=max(0, fill_slot - pos.signal_slot),
+                    signal_price=pos.signal_price_sol_per_m,
+                    fill_price=price,
+                    entry_slippage_pct=round(slip_pct, 2),
+                    latency_ms=round(res.latency_ms, 1),
+                    sig=res.sig,
+                )
             self._notify(pos)
             self._alert(
                 f"BUY {pos.structure} {mint[:8]}… {cost / 1e9:.4f} SOL @ {price:.5f} SOL/M "
@@ -354,6 +395,16 @@ class LiveTrader:
             del self.cancelled_buys[: len(self.cancelled_buys) - self._MAX_CLOSED_MEM]
         self._pending_buys.pop(pos.mint, None)
         self._pending_emergency_notes.pop(pos.mint, None)
+        if self.audit is not None:
+            self.audit.record_decision(
+                "BUY_CANCELLED",
+                mint=pos.mint,
+                symbol=pos.token_symbol,
+                structure=pos.structure,
+                branch=pos.branch,
+                signal_price=pos.signal_price_sol_per_m,
+                reason=reason,
+            )
         self._notify(pos)
         if error:
             self._alert(f"buy failed {pos.mint[:8]}… {reason}", "error")
@@ -495,6 +546,25 @@ class LiveTrader:
         # Daily PnL buckets use the same wall clock as RiskManager (not chain block time).
         self.store.record_closed_trade(pos, int(time.time()))
         self.risk.record_trade_result(pos.realized_net_sol)
+        if self.audit is not None:
+            hold_sec = max(0, int(ts - pos.fill_ts)) if (ts and pos.fill_ts) else 0
+            self.audit.record_decision(
+                "POSITION_CLOSED",
+                mint=pos.mint,
+                symbol=pos.token_symbol,
+                structure=pos.structure,
+                branch=pos.branch,
+                order_sol=round(pos.cost_lamports / 1e9, 6),
+                fill_price=pos.fill_price_sol_per_m,
+                peak_price=pos.peak_price_sol_per_m,
+                outer_peak_price=pos.outer_peak_price,
+                exit_price=pos.exit_price_sol_per_m,
+                exit_reason=pos.exit_reason,
+                hold_sec=hold_sec,
+                realized_pnl_pct=pos.realized_pnl_pct,
+                realized_net_sol=pos.realized_net_sol,
+                is_graduated=pos.mint in self._graduated,
+            )
         self._notify(pos)
         self._alert(
             f"CLOSE {pos.structure} {pos.mint[:8]}… {pos.exit_reason} net {pos.realized_net_sol:+.4f} SOL "
