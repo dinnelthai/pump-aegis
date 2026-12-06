@@ -387,6 +387,7 @@ def test_v2_2_ui_backend_name_symbol_close_and_attribution(tmp_path: Path) -> No
     """Verify CreateEvent token_name/symbol passthrough, single-mint close API, branch attribution API, and OMEGA UI."""
     import base64
     import struct
+    from types import SimpleNamespace
     from fastapi.testclient import TestClient
 
     from pump_aegis.engine import PumpAegisEngine
@@ -469,3 +470,74 @@ def test_v2_2_ui_backend_name_symbol_close_and_attribution(tmp_path: Path) -> No
     assert len(attr_resp["branches"]) == 1
     assert attr_resp["branches"][0]["branch"] == "S2_B_VWAP_CONSOLIDATION"
     assert attr_resp["branches"][0]["trades"] == 1
+
+
+def test_shadow_realistic_bankroll_and_diagnostics_funnel(tmp_path: Path) -> None:
+    """Verify 2.0 SOL realistic shadow bankroll, RiskManager sizing/kill-switch, and 24h diagnostics report."""
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+
+    from pump_aegis.diagnostics import DiagnosticAuditLogger, build_diagnostic_report
+    from pump_aegis.engine import PumpAegisEngine
+    from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
+    from pump_aegis.live_config import RiskCfg
+    from pump_aegis.server import create_signal_app
+
+    cfg = StrategyConfig.load()
+    audit = DiagnosticAuditLogger(tmp_path / "logs")
+    rcfg = RiskCfg(
+        order_sol=0.10,
+        allowed_structures=["S1", "S2"],
+        structure_size_multipliers={"S1": 0.8, "S2": 1.2},
+        max_total_exposure_sol=0.35,
+        daily_loss_limit_sol=0.30,
+        kill_switch_file=str(tmp_path / "KILL_SWITCH"),
+    )
+    risk = RiskManager(rcfg, "shadow")
+    sh = ShadowPaperTrader(
+        cfg,
+        ExitStateMachine(cfg),
+        order_sol=0.10,
+        ledger_path=tmp_path / "shadow.jsonl",
+        initial_balance_sol=2.0,
+        risk=risk,
+        audit=audit,
+    )
+    eng = PumpAegisEngine(trader=sh, audit=audit)
+    assert sh.wallet_balance_sol == 2.0
+
+    # Emit an S2 bot signal -> sizes at 0.12 SOL and reduces available wallet_balance_sol to 1.88 SOL
+    st = TokenLiveState(MINT, cfg, eng.reputation)
+    st.has_genesis_mint = True
+    st.last_price_sol_per_m = 0.04
+    eng.active_pools[MINT] = st
+    card = _card(MINT, 0.04)
+    card.structure = "S2"
+    card.branch = "S2_B_VWAP_CONSOLIDATION"
+    audit.record_decision("SIGNAL_EMITTED", mint=MINT, structure="S2", branch=card.branch)
+    pos = sh.on_bot_signal(card, st)
+    assert pos is not None and pos.order_sol == 0.12
+    assert sh.wallet_balance_sol == 1.88
+
+    # Advance 1 slot to fill buy (+2.5% slippage), then trigger & fill +30% TP exit
+    tick = st.apply_event(ChainEvent(mint=MINT, kind=EventKind.BUY, slot=card.slot + 1, block_time=card.block_time + 1, sol_amount=0.5, token_amount_ui=12_195_121.0, trader_wallet="BuyerA1111111111111111111111111111111111111"))
+    sh.on_tick(st, tick, card.slot + 1, card.block_time + 1)
+    assert MINT in sh.active_positions
+
+    asyncio.run(sh.flatten_all("TEST_FLATTEN"))
+    assert len(sh.closed_positions) == 1
+    assert sh.open_exposure_sol() == 0.0
+
+    rep = build_diagnostic_report(tmp_path / "logs")
+    assert rep["funnel_counts"]["SIGNAL_EMITTED"] == 1
+    assert rep["funnel_counts"]["PENDING_BUY_CREATED"] == 1
+    assert rep["funnel_counts"]["BUY_FILLED"] == 1
+    assert rep["funnel_counts"]["POSITION_CLOSED"] == 1
+    assert rep["execution_quality"]["filled_count"] == 1
+
+    app = create_signal_app(eng)
+    app.state.runner = SimpleNamespace(audit=audit, stream=None)
+    client = TestClient(app)
+    diag_http = client.get("/api/diagnostics")
+    assert diag_http.status_code == 200
+    assert diag_http.json()["funnel_counts"]["POSITION_CLOSED"] == 1

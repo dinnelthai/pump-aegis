@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+import time
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 import orjson
@@ -36,11 +38,18 @@ class ShadowPaperTrader:
         order_sol: float = 0.25,
         ledger_path: str | Path | None = None,
         enforce_buy_slippage_guard: bool = True,
+        initial_balance_sol: Optional[float] = None,
+        risk: Optional[Any] = None,
+        audit: Optional[Any] = None,
     ) -> None:
         self.cfg = cfg
         self.exit_machine = exit_machine
         self.order_sol = order_sol
         self.enforce_buy_slippage_guard = enforce_buy_slippage_guard
+        self.initial_balance_sol = initial_balance_sol
+        self.risk = risk
+        self.audit = audit
+        self._last_prices: Dict[str, float] = {}
         self.ledger_path = Path(ledger_path) if ledger_path else None
         if self.ledger_path is not None:
             self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,11 +71,96 @@ class ShadowPaperTrader:
             except Exception:
                 pass
 
+    def open_exposure_sol(self) -> float:
+        act = sum(p.order_sol * p.remaining_fraction for p in self.active_positions.values())
+        pend = sum(t.pos.order_sol for t in self._pending_buys.values())
+        return round(act + pend, 6)
+
+    @property
+    def wallet_balance_sol(self) -> Optional[float]:
+        if self.initial_balance_sol is None:
+            return None
+        realized = sum(p.realized_net_sol for p in self.closed_positions)
+        return round(max(0.0, self.initial_balance_sol + realized - self.open_exposure_sol()), 6)
+
+    def _on_closed(self, pos: PositionRecord, is_graduated: bool) -> None:
+        self.closed_positions.append(pos)
+        self._closed_grad_flags[pos.mint] = is_graduated
+        self._append_ledger(pos, is_graduated)
+        if self.risk is not None:
+            self.risk.record_trade_result(pos.realized_net_sol)
+        if self.audit is not None:
+            hold_sec = max(0, int(pos.exit_ts - pos.fill_ts)) if (pos.exit_ts and pos.fill_ts) else 0
+            peak_gain_pct = (
+                round(((pos.peak_price_sol_per_m / pos.fill_price_sol_per_m) - 1.0) * 100.0, 2)
+                if pos.fill_price_sol_per_m > 0 and pos.peak_price_sol_per_m > 0
+                else 0.0
+            )
+            outer_peak_mult = (
+                round(pos.outer_peak_price / pos.outer_open_price, 3)
+                if pos.outer_open_price > 0 and pos.outer_peak_price > 0
+                else 0.0
+            )
+            self.audit.record_decision(
+                "POSITION_CLOSED",
+                mint=pos.mint,
+                symbol=pos.token_symbol,
+                structure=pos.structure,
+                branch=pos.branch,
+                order_sol=pos.order_sol,
+                fill_price=pos.fill_price_sol_per_m,
+                peak_price=pos.peak_price_sol_per_m,
+                peak_gain_pct=peak_gain_pct,
+                outer_peak_mult=outer_peak_mult,
+                exit_price=pos.exit_price_sol_per_m,
+                exit_reason=pos.exit_reason or pos.state.value,
+                hold_sec=hold_sec,
+                realized_pnl_pct=round(pos.realized_pnl_pct, 3),
+                realized_net_sol=round(pos.realized_net_sol, 6),
+                is_graduated=is_graduated,
+                wallet_balance_sol=self.wallet_balance_sol,
+            )
+
     def on_bot_signal(self, card: SignalCard, state: Optional[TokenLiveState] = None) -> Optional[PositionRecord]:
         if card.mint in self._pending_buys or card.mint in self.active_positions:
             return None
-        pos = self.exit_machine.create_pending_position(card, order_sol=self.order_sol)
+        order_size = self.order_sol
+        if self.risk is not None:
+            dec = self.risk.check_entry(
+                card=card,
+                open_positions=len(self.active_positions) + len(self._pending_buys),
+                open_exposure_sol=self.open_exposure_sol(),
+                wallet_balance_sol=self.wallet_balance_sol,
+            )
+            if not dec.ok:
+                if self.audit is not None:
+                    self.audit.record_decision(
+                        "ENTRY_REJECTED",
+                        mint=card.mint,
+                        symbol=card.token_symbol,
+                        structure=card.structure,
+                        branch=card.branch,
+                        reason=dec.reason,
+                        wallet_balance_sol=self.wallet_balance_sol,
+                        open_exposure_sol=self.open_exposure_sol(),
+                    )
+                return None
+            order_size = dec.order_sol
+            self.risk.record_entry()
+        pos = self.exit_machine.create_pending_position(card, order_sol=order_size)
         self._pending_buys[card.mint] = _PendingFillTracker(pos=pos)
+        if self.audit is not None:
+            self.audit.record_decision(
+                "PENDING_BUY_CREATED",
+                mint=card.mint,
+                symbol=card.token_symbol,
+                structure=card.structure,
+                branch=card.branch,
+                order_sol=order_size,
+                signal_slot=card.slot,
+                signal_price=card.signal_price_sol_per_m,
+                max_buy_slippage_pct=pos.max_buy_slippage_pct,
+            )
         return pos
 
     def on_tick(
@@ -78,6 +172,8 @@ class ShadowPaperTrader:
     ) -> Optional[PositionRecord]:
         """Advance pending buy fills and active position exits causally on every tick."""
         mint = state.mint
+        if state.last_price_sol_per_m > 0:
+            self._last_prices[mint] = state.last_price_sol_per_m
 
         # 1. Advance PENDING_BUY realistic 1-2 slot / +3 trade fill
         tracker = self._pending_buys.get(mint)
@@ -88,14 +184,42 @@ class ShadowPaperTrader:
 
             if slot_diff >= 1 or tracker.swaps_seen_after_signal >= 3:
                 fill_p = state.last_price_sol_per_m
+                slip_pct = ((fill_p / pos.signal_price_sol_per_m) - 1.0) * 100.0 if pos.signal_price_sol_per_m > 0 else 0.0
                 if self.enforce_buy_slippage_guard:
                     if not self.exit_machine.check_pending_buy(pos, slot, fill_p):
                         del self._pending_buys[mint]
                         self.cancelled_buys.append(pos)
+                        if self.audit is not None:
+                            self.audit.record_decision(
+                                "BUY_CANCELLED",
+                                mint=mint,
+                                symbol=pos.token_symbol,
+                                structure=pos.structure,
+                                branch=pos.branch,
+                                slot_lag=slot_diff,
+                                signal_price=pos.signal_price_sol_per_m,
+                                candidate_price=fill_p,
+                                slippage_pct=round(slip_pct, 2),
+                                reason=pos.exit_reason,
+                            )
                         return pos
                 self.exit_machine.confirm_buy_fill(pos, fill_slot=slot, fill_ts=block_time, fill_price_sol_per_m=fill_p)
                 del self._pending_buys[mint]
                 self.active_positions[mint] = pos
+                if self.audit is not None:
+                    self.audit.record_decision(
+                        "BUY_FILLED",
+                        mint=mint,
+                        symbol=pos.token_symbol,
+                        structure=pos.structure,
+                        branch=pos.branch,
+                        order_sol=pos.order_sol,
+                        fill_slot=slot,
+                        slot_lag=slot_diff,
+                        signal_price=pos.signal_price_sol_per_m,
+                        fill_price=fill_p,
+                        entry_slippage_pct=round(slip_pct, 2),
+                    )
                 return None
 
         # 2. Manage active position & settle pending exit on the NEXT tradeable tick (zero lookahead!)
@@ -111,9 +235,7 @@ class ShadowPaperTrader:
                 self.exit_machine.confirm_exit_fill(pos_active, exit_slot=slot, exit_ts=block_time, exit_price_sol_per_m=fill_exit_p)
                 if pos_active.state == PositionLifecycleState.CLOSED:
                     del self.active_positions[mint]
-                    self.closed_positions.append(pos_active)
-                    self._closed_grad_flags[mint] = state.is_graduated
-                    self._append_ledger(pos_active, state.is_graduated)
+                    self._on_closed(pos_active, state.is_graduated)
                     return pos_active
             else:
                 self.exit_machine.escalate_if_stuck(pos_active, slot)
@@ -130,6 +252,15 @@ class ShadowPaperTrader:
             p.state = PositionLifecycleState.IDLE
             p.exit_reason = "POOL_DORMANT_UNFILLED"
             self.cancelled_buys.append(p)
+            if self.audit is not None:
+                self.audit.record_decision(
+                    "BUY_CANCELLED",
+                    mint=mint,
+                    symbol=p.token_symbol,
+                    structure=p.structure,
+                    branch=p.branch,
+                    reason="POOL_DORMANT_UNFILLED",
+                )
 
         pos = self.active_positions.pop(mint, None)
         if pos is None:
@@ -148,10 +279,85 @@ class ShadowPaperTrader:
             exit_ts=state.last_event_ts,
             exit_price_sol_per_m=max(1e-9, last_p),
         )
-        self.closed_positions.append(pos)
-        self._closed_grad_flags[mint] = state.is_graduated
-        self._append_ledger(pos, state.is_graduated)
+        self._on_closed(pos, state.is_graduated)
         return pos
+
+    async def maintenance_once(
+        self,
+        engine_pools: Dict[str, TokenLiveState],
+        amm_price_fn: Optional[Callable[[str], Any]] = None,
+    ) -> List[PositionRecord]:
+        """Poll real PumpSwap AMM prices for outer 40% moonbags and enforce stale time-stops in live shadow mode."""
+        now = int(time.time())
+        closed_out: List[PositionRecord] = []
+        for mint, pos in list(self.active_positions.items()):
+            st = engine_pools.get(mint)
+            if pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG and amm_price_fn is not None:
+                try:
+                    price = await amm_price_fn(mint)
+                except Exception:  # noqa: BLE001
+                    price = 0.0
+                if price > 0:
+                    self._last_prices[mint] = price
+                    if st is not None:
+                        st.is_outer_pool = True
+                        st.outer_last_price_sol_per_m = price
+                        if st.outer_open_price_sol_per_m <= 0:
+                            st.outer_open_price_sol_per_m = pos.outer_open_price or price
+                    fake = SimpleNamespace(
+                        outer_last_price_sol_per_m=price,
+                        outer_open_price_sol_per_m=pos.outer_open_price or price,
+                    )
+                    if pos.pending_exit is None:
+                        self.exit_machine.evaluate_tick(pos, fake, TickUpdateResult(is_outer_pool_swap=True), 0, now)  # type: ignore[arg-type]
+                    if pos.pending_exit is not None:
+                        self.exit_machine.confirm_exit_fill(pos, exit_slot=0, exit_ts=now, exit_price_sol_per_m=price)
+                        if pos.state == PositionLifecycleState.CLOSED:
+                            self.active_positions.pop(mint, None)
+                            self._on_closed(pos, True)
+                            closed_out.append(pos)
+            elif pos.state == PositionLifecycleState.HOLDING_INNER:
+                hold_elapsed = (now - pos.fill_ts) if pos.fill_ts > 0 else 0
+                if pos.fill_ts > 0 and hold_elapsed > pos.max_hold_sec + 30:
+                    ref_p = (st.last_price_sol_per_m if st is not None and st.last_price_sol_per_m > 0 else self._last_prices.get(mint)) or pos.fill_price_sol_per_m
+                    if pos.pending_exit is None:
+                        self.exit_machine._issue_exit(
+                            pos=pos,
+                            reason=PositionLifecycleState.EXIT_ALL_TIMESTOP,
+                            sell_fraction=pos.remaining_fraction,
+                            slot=st.last_event_slot if st is not None else 0,
+                            ts=now,
+                            price=ref_p,
+                            urgent=False,
+                            note="Shadow maintenance stale-pool time-stop",
+                        )
+                    self.exit_machine.confirm_exit_fill(pos, exit_slot=st.last_event_slot if st is not None else 0, exit_ts=now, exit_price_sol_per_m=max(1e-9, ref_p))
+                    self.active_positions.pop(mint, None)
+                    self._on_closed(pos, st.is_graduated if st is not None else False)
+                    closed_out.append(pos)
+        return closed_out
+
+    async def flatten_all(self, reason: str = "API_FLATTEN") -> int:
+        now = int(time.time())
+        n = 0
+        for mint, pos in list(self.active_positions.items()):
+            ref_p = self._last_prices.get(mint) or pos.fill_price_sol_per_m or pos.signal_price_sol_per_m
+            if pos.pending_exit is None:
+                self.exit_machine._issue_exit(
+                    pos=pos,
+                    reason=PositionLifecycleState.EXIT_ALL_EMERGENCY,
+                    sell_fraction=pos.remaining_fraction,
+                    slot=0,
+                    ts=now,
+                    price=max(1e-9, ref_p),
+                    urgent=True,
+                    note=reason,
+                )
+            self.exit_machine.confirm_exit_fill(pos, exit_slot=0, exit_ts=now, exit_price_sol_per_m=max(1e-9, ref_p))
+            self.active_positions.pop(mint, None)
+            self._on_closed(pos, pos.outer_open_price > 0)
+            n += 1
+        return n
 
     def update_graduation_flag(self, mint: str, is_graduated: bool) -> None:
         if is_graduated and mint in self._closed_grad_flags:
@@ -167,6 +373,15 @@ class ShadowPaperTrader:
 
     def summary(self) -> Dict[str, Any]:
         n = len(self.closed_positions)
+        extra: Dict[str, Any] = {
+            "pending_buys": len(self._pending_buys),
+            "open_exposure_sol": self.open_exposure_sol(),
+        }
+        if self.initial_balance_sol is not None:
+            extra["initial_balance_sol"] = self.initial_balance_sol
+            extra["wallet_balance_sol"] = self.wallet_balance_sol
+        if self.risk is not None:
+            extra["risk"] = self.risk.snapshot()
         if n == 0:
             return {
                 "closed_trades": 0,
@@ -178,6 +393,7 @@ class ShadowPaperTrader:
                 "median_ev_pct": 0.0,
                 "profit_factor": 0.0,
                 "total_net_sol": 0.0,
+                **extra,
             }
         arr = np.array([p.realized_pnl_pct for p in self.closed_positions], dtype=np.float64)
         grads = [1 if self._closed_grad_flags.get(p.mint, False) else 0 for p in self.closed_positions]
@@ -195,4 +411,5 @@ class ShadowPaperTrader:
             "median_ev_pct": round(float(np.median(arr)), 3),
             "profit_factor": round(min(99.9, pf), 3),
             "total_net_sol": round(net_sol, 4),
+            **extra,
         }

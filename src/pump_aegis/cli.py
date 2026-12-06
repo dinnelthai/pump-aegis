@@ -178,6 +178,17 @@ def _cmd_positions(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_diagnose(args: argparse.Namespace) -> int:
+    from pump_aegis.diagnostics import build_diagnostic_report
+    from pump_aegis.live_config import load_live_config
+
+    live_cfg = load_live_config(args.config)
+    log_dir = Path(live_cfg.sqlite_path).resolve().parent / "logs"
+    rep = build_diagnostic_report(log_dir=log_dir, tail_decisions=args.tail)
+    print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
 def _cmd_flatten(args: argparse.Namespace) -> int:
     from pump_aegis.live_config import load_live_config
     from pump_aegis.live_runner import LiveBotRunner
@@ -251,6 +262,10 @@ def main() -> None:
     p_fl.add_argument("--config", default=None)
     p_fl.add_argument("--mode", choices=["dryrun", "canary", "live"], default=None)
 
+    p_diag = sub.add_parser("diagnose", help="Summarize 24h funnel, cancel/exit reasons, slippage, and stream health")
+    p_diag.add_argument("--config", default=None)
+    p_diag.add_argument("--tail", type=int, default=5000)
+
     args = parser.parse_args()
     if args.cmd == "replay":
         raise SystemExit(_cmd_replay(args))
@@ -262,6 +277,7 @@ def main() -> None:
         "kill-switch": _cmd_kill_switch,
         "positions": _cmd_positions,
         "flatten": _cmd_flatten,
+        "diagnose": _cmd_diagnose,
     }
     raise SystemExit(handlers[args.cmd](args))
 

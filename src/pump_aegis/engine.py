@@ -41,10 +41,12 @@ class PumpAegisEngine:
         block_entries_after_gap: bool = False,
         self_wallet: str = "",
         store: Optional[Any] = None,
+        audit: Optional[Any] = None,
     ) -> None:
         self.config_manager = config_manager or HotReloadConfigManager()
         self.cfg: StrategyConfig = self.config_manager.current
         self.store = store
+        self.audit = audit
 
         self.circuit_breaker = StreamCircuitBreaker(
             max_lag_ms=self.cfg.runtime.heartbeat_circuit_breaker_ms
@@ -156,6 +158,16 @@ class PumpAegisEngine:
                     token_symbol=state.token_symbol,
                     token_name=state.token_name,
                 )
+                if self.audit is not None:
+                    self.audit.record_gate_block(
+                        mint=state.mint,
+                        symbol=state.token_symbol,
+                        gate=verdict.blocked_by.value,
+                        detail=verdict.detail,
+                        curve_pct=round(state.curve_pct, 2),
+                        slot=ev.slot,
+                        dev_wallet=state.dev_wallet,
+                    )
                 self._pending_ws_gate_blocks.append(gate_payload)
                 if len(self._pending_ws_gate_blocks) > 64:
                     del self._pending_ws_gate_blocks[:-64]
@@ -166,9 +178,29 @@ class PumpAegisEngine:
             # Guard both BOT auto-entries AND HUMAN pushes against incomplete mid-stream / post-gap ledgers.
             if self.require_observed_create and not state.has_genesis_mint:
                 self.live_guard_blocks["NO_OBSERVED_CREATE"] += 1
+                if self.audit is not None:
+                    self.audit.record_decision(
+                        "SIGNAL_GUARD_BLOCKED",
+                        mint=card.mint,
+                        symbol=card.token_symbol,
+                        structure=card.structure,
+                        branch=card.branch,
+                        curve_pct=card.curve_pct,
+                        reason="NO_OBSERVED_CREATE",
+                    )
                 continue
             if self.block_entries_after_gap and state.data_gap:
                 self.live_guard_blocks["DATA_GAP"] += 1
+                if self.audit is not None:
+                    self.audit.record_decision(
+                        "SIGNAL_GUARD_BLOCKED",
+                        mint=card.mint,
+                        symbol=card.token_symbol,
+                        structure=card.structure,
+                        branch=card.branch,
+                        curve_pct=card.curve_pct,
+                        reason="DATA_GAP",
+                    )
                 continue
 
             accepted_cards.append(card)
@@ -176,6 +208,24 @@ class PumpAegisEngine:
             if len(self.emitted_signals) > self._MAX_EMITTED_SIGNALS:
                 del self.emitted_signals[: len(self.emitted_signals) - self._MAX_EMITTED_SIGNALS]
             self.signal_hub.record_signal_sync(card)
+            if self.audit is not None:
+                self.audit.record_decision(
+                    "SIGNAL_EMITTED",
+                    mint=card.mint,
+                    symbol=card.token_symbol,
+                    name=card.token_name,
+                    structure=card.structure,
+                    branch=card.branch,
+                    slot=card.slot,
+                    curve_pct=card.curve_pct,
+                    price=card.signal_price_sol_per_m,
+                    vwap=card.live_vwap_sol_per_m,
+                    u10s_buyers=card.u10s_buyers,
+                    net10s_sol=card.net10s_sol,
+                    s01_unexited_pct=card.s01_unexited_pct,
+                    purity=card.live_purity_score,
+                    channels=list(card.target_channels),
+                )
 
             # Claim lifetime single-entry quota ONLY after RiskManager / Trader accepts the order.
             if (

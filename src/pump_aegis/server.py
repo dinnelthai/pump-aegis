@@ -174,6 +174,24 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
             await eng.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": closed.to_dict()})
         return JSONResponse({"closed": closed is not None, "mint": mint, "mode": "shadow"})
 
+    @app.get("/api/diagnostics")
+    async def get_diagnostics() -> JSONResponse:
+        from pump_aegis.diagnostics import build_diagnostic_report
+
+        runner = getattr(app.state, "runner", None)
+        log_dir = (
+            runner.audit.log_dir
+            if (runner is not None and getattr(runner, "audit", None) is not None)
+            else (repo_root / "runtime_data" / "logs")
+        )
+        stream_snap = runner.stream.snapshot() if (runner is not None and runner.stream is not None) else None
+        rep = build_diagnostic_report(
+            log_dir=log_dir,
+            live_status=eng.telemetry_snapshot(),
+            live_stream=stream_snap,
+        )
+        return JSONResponse(rep)
+
     @app.get("/api/live")
     async def get_live() -> JSONResponse:
         trader = eng.trader

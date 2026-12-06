@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 import signal
 import time
 from typing import Any, Dict, List, Optional
 
+from solders.keypair import Keypair
+
 from pump_aegis.chain.keypair_loader import load_keypair
 from pump_aegis.chain.rpc_client import BlockhashCache, MultiRpcClient, RpcEndpoint
 from pump_aegis.config import HotReloadConfigManager
+from pump_aegis.diagnostics import DiagnosticAuditLogger, attach_rotating_file_logger
 from pump_aegis.engine import PumpAegisEngine
 from pump_aegis.execution.live_trader import LiveTrader
 from pump_aegis.execution.order_executor import PumpOrderExecutor, TxBroadcaster
+from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
 from pump_aegis.ingest.live_sources import MultiSourceStream, build_sources_from_config
 from pump_aegis.live_config import LiveConfig, redact_url
 from pump_aegis.models import PositionRecord
@@ -36,12 +41,15 @@ class LiveBotRunner:
         self.mode = (mode or live_cfg.run_mode).lower()
         live_cfg.run_mode = self.mode
         self.seed_dir = seed_dir
+        data_root = Path(live_cfg.sqlite_path).resolve().parent
+        attach_rotating_file_logger(data_root / "logs")
+        self.audit = DiagnosticAuditLogger(data_root / "logs")
         self.store = TradeStore(live_cfg.sqlite_path)
         self.config_manager = HotReloadConfigManager()
         self.rpc: Optional[MultiRpcClient] = None
         self.blockhash: Optional[BlockhashCache] = None
         self.executor: Optional[PumpOrderExecutor] = None
-        self.trader: Optional[LiveTrader] = None
+        self.trader: Optional[Any] = None
         self.risk: Optional[RiskManager] = None
         self.engine: Optional[PumpAegisEngine] = None
         self.stream: Optional[MultiSourceStream] = None
@@ -56,7 +64,10 @@ class LiveBotRunner:
         if problems:
             raise SystemExit("live config invalid:\n  - " + "\n  - ".join(problems))
         scfg = self.live_cfg.stream
-        trader = None
+        cfg = self.config_manager.current
+        data_root = Path(self.live_cfg.sqlite_path).resolve().parent
+        shadow_ledger = data_root / "shadow_live_trades.jsonl"
+        trader: Any = None
         if self.mode != "shadow":
             kp = load_keypair(self.live_cfg.keypair_path or None, self.live_cfg.private_key_env)
             self.rpc = build_rpc(self.live_cfg)
@@ -67,21 +78,45 @@ class LiveBotRunner:
                 simulate_only=(self.mode == "dryrun"),
             )
             self.risk = RiskManager(self.live_cfg.risk, self.mode, self.store)
-            cfg = self.config_manager.current
             trader = LiveTrader(
                 cfg, ExitStateMachine(cfg), self.executor, self.risk, self.store, self.live_cfg, self.mode,
+            )
+            self.trader = trader
+        else:
+            self.risk = RiskManager(self.live_cfg.risk, "shadow", self.store)
+            if self.live_cfg.active_rpc_endpoints:
+                self.rpc = build_rpc(self.live_cfg)
+                self.executor = PumpOrderExecutor(
+                    Keypair(),
+                    self.rpc,
+                    TxBroadcaster([], rpc=self.rpc),
+                    BlockhashCache(self.rpc),
+                    self.live_cfg.execution,
+                    self.live_cfg.sender,
+                    simulate_only=True,
+                )
+            sim_init_sol = float(os.environ.get("SIM_INITIAL_SOL", "2.0"))
+            trader = ShadowPaperTrader(
+                cfg,
+                ExitStateMachine(cfg),
+                order_sol=self.live_cfg.risk.order_sol,
+                ledger_path=shadow_ledger,
+                initial_balance_sol=sim_init_sol,
+                risk=self.risk,
+                audit=self.audit,
             )
             self.trader = trader
         self.engine = PumpAegisEngine(
             config_manager=self.config_manager,
             seed_dir=self.seed_dir,
             order_sol=self.live_cfg.risk.order_sol,
-            shadow_ledger_path=Path("runtime_data/shadow_live_trades.jsonl"),
+            shadow_ledger_path=shadow_ledger,
             trader=trader,
             require_observed_create=scfg.require_observed_create,
             block_entries_after_gap=scfg.block_entries_after_gap,
-            self_wallet=self.executor.wallet_str if self.executor is not None else "",
+            self_wallet=self.executor.wallet_str if (self.mode != "shadow" and self.executor is not None) else "",
             store=self.store,
+            audit=self.audit,
         )
         self.engine.trading_mode = self.mode
         for p_dict in reversed(self.store.list_positions(limit=2000)):
@@ -91,7 +126,7 @@ class LiveBotRunner:
                 self.engine.evaluator._bot_entered_mints.move_to_end(m)
         while len(self.engine.evaluator._bot_entered_mints) > self.engine.evaluator.max_tracked_mints:
             self.engine.evaluator._bot_entered_mints.popitem(last=False)
-        if trader is not None:
+        if trader is not None and self.mode != "shadow":
             trader.alert_fn = self.engine.signal_hub._send_telegram
             trader.position_listener = self._on_position_update
         if with_stream:
@@ -150,12 +185,29 @@ class LiveBotRunner:
             except Exception:  # noqa: BLE001
                 log.exception("sweeper failed")
 
+    async def _shadow_maintenance(self) -> None:
+        assert self.engine is not None
+        poll_sec = max(1.0, float(self.live_cfg.execution.moonbag_poll_sec))
+        while not self._stopping.is_set():
+            await asyncio.sleep(poll_sec)
+            try:
+                st_trader = self.engine.trader
+                if isinstance(st_trader, ShadowPaperTrader):
+                    amm_fn = self.executor.amm_price if self.executor is not None else None
+                    closed_list = await st_trader.maintenance_once(self.engine.active_pools, amm_price_fn=amm_fn)
+                    for pos in closed_list:
+                        self.engine.signal_hub.record_position_sync(pos)
+                        await self.engine.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": pos.to_dict()})
+            except Exception:  # noqa: BLE001
+                log.exception("shadow maintenance failed")
+
     async def _status_logger(self) -> None:
         assert self.engine is not None
         while not self._stopping.is_set():
             await asyncio.sleep(60.0)
             snap = self.engine.telemetry_snapshot()
             st = self.stream.snapshot() if self.stream else {}
+            self.audit.record_health({"mode": self.mode, "status": snap, "stream": st})
             log.info(
                 "mode=%s events=%s pools=%s signals=%s lag=%.0fms dup=%s trading=%s",
                 self.mode, snap["processed_events"], snap["active_pools_in_ram"], snap["signal_counts"],
@@ -168,7 +220,7 @@ class LiveBotRunner:
             self.build()
         assert self.engine is not None
         loop = asyncio.get_running_loop()
-        if self.trader is not None:
+        if self.trader is not None and self.mode != "shadow":
             assert self.executor is not None and self.blockhash is not None
             await self.executor.refresh_balance()
             await self.blockhash.refresh()
@@ -176,6 +228,8 @@ class LiveBotRunner:
             log.info("wallet %s balance=%s SOL, restored %d open positions", self.executor.wallet_str, self.executor.balance_sol, restored)
             self._tasks.append(loop.create_task(self.blockhash.run(), name="blockhash"))
             self._tasks.append(loop.create_task(self.trader.maintenance_loop(self.engine.active_pools), name="maintenance"))
+        elif self.mode == "shadow":
+            self._tasks.append(loop.create_task(self._shadow_maintenance(), name="shadow-maintenance"))
         self._tasks.append(loop.create_task(self._consume(), name="consume"))
         self._tasks.append(loop.create_task(self._sweeper(), name="sweeper"))
         self._tasks.append(loop.create_task(self._status_logger(), name="status"))
@@ -191,7 +245,7 @@ class LiveBotRunner:
 
     async def shutdown(self, flatten: bool = False) -> None:
         self._stopping.set()
-        if self.trader is not None:
+        if self.trader is not None and self.mode != "shadow":
             self.trader.stop()  # no new entries
             if flatten:
                 n = await self.trader.flatten_all("SHUTDOWN_FLATTEN")

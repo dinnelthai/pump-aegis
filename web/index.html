@@ -431,19 +431,19 @@
       <div class="omega-panel holo-card">
         <div class="holo-sheen"></div>
         <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
-          <span>WALLET 余额</span><span class="glow-2">◎ SOL</span>
+          <span id="kpi-sol-title">WALLET 余额</span><span id="kpi-init-tag" class="glow-2">◎ SOL</span>
         </div>
         <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
-          <span id="kpi-sol" style="font-size:24px;font-weight:900;color:#fff">--</span>
+          <span id="kpi-sol" style="font-size:24px;font-weight:900;color:#fff">2.00</span>
           <span style="font-size:11px;color:#94a3b8">SOL</span>
         </div>
-        <div class="mono" style="margin-top:4px;font-size:10px;color:#94a3b8">敞口 <strong id="kpi-exp" style="color:#67e8f9">0.00 SOL</strong></div>
+        <div class="mono" style="margin-top:4px;font-size:10px;color:#94a3b8">敞口 <strong id="kpi-exp" style="color:#67e8f9">0.000 SOL</strong></div>
       </div>
 
       <div class="omega-panel holo-card plasma-frame">
         <div class="holo-sheen"></div>
         <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#6ee7b7">
-          <span>NET PNL 净盈亏</span><span>实盘已结</span>
+          <span>NET PNL 净盈亏</span><span>真实撮合</span>
         </div>
         <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
           <span id="kpi-pnl" class="glow-1" style="font-size:24px;font-weight:900">+0.000</span>
@@ -455,13 +455,13 @@
       <div class="omega-panel holo-card gold-frame">
         <div class="holo-sheen"></div>
         <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#fcd34d">
-          <span>MOONBAG PEAK</span><span>40% 无上限</span>
+          <span>BEST PEAK 最高倍数</span><span>真实极值</span>
         </div>
         <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
-          <span id="kpi-moon" class="glow-gold" style="font-size:24px;font-weight:900">19.52x</span>
-          <span id="kpi-moon-pct" style="font-size:11px;color:#6ee7b7">+1,852%</span>
+          <span id="kpi-moon" class="glow-gold" style="font-size:24px;font-weight:900">--</span>
+          <span id="kpi-moon-pct" style="font-size:11px;color:#6ee7b7">待首笔</span>
         </div>
-        <div id="kpi-moon-sub" class="mono" style="margin-top:4px;font-size:10px;color:#fde68a">动态 -22% 止盈线 <span id="kpi-floor">15.22x</span></div>
+        <div id="kpi-moon-sub" class="mono" style="margin-top:4px;font-size:10px;color:#fde68a">外盘 ≥1.50x 激活 <span id="kpi-floor">-22% 移动止盈</span></div>
       </div>
 
       <div class="omega-panel holo-card">
@@ -537,39 +537,39 @@
         </div>
       </div>
 
-      <!-- MOONBAG TELEMETRY -->
+      <!-- LIVE EQUITY & MOONBAG TELEMETRY -->
       <div class="omega-panel gold-frame panel-pad">
         <div class="panel-head" style="align-items:flex-start">
           <div>
             <div style="display:flex;align-items:center;gap:8px;">
-              <span id="moon-tag" class="badge badge-amber mono">OUTER 40% MOONBAG</span>
-              <span id="moon-sym" class="mono" style="font-size:15px;font-weight:900;color:#fff">$NEKO</span>
+              <span id="moon-tag" class="badge badge-amber mono">LIVE EQUITY 净值曲线</span>
+              <span id="moon-sym" class="mono" style="font-size:15px;font-weight:900;color:#fff">2.000 SOL 基准</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
-              突破 <span class="mono glow-2">1.50x</span> 激活无上限移动止盈，动态 <span class="mono" style="color:#fcd34d">-22%</span> 防线紧跟 ATH
+            <div id="moon-desc" style="font-size:11px;color:#94a3b8;margin-top:3px;">
+              100% 真实主网数据：无外盘持仓时实时绘制账户总净值曲线；有外盘 40% 底仓时自动切换移动止盈轨迹
             </div>
           </div>
           <div class="mono" style="text-align:right">
-            <div id="moon-mult" class="glow-gold" style="font-size:22px;font-weight:900">19.52x</div>
-            <div id="moon-floor" style="font-size:10px;color:#6ee7b7">止盈防线 15.22x</div>
+            <div id="moon-mult" class="glow-gold" style="font-size:22px;font-weight:900">2.000◎</div>
+            <div id="moon-floor" style="font-size:10px;color:#6ee7b7">初始本金 2.000◎</div>
           </div>
         </div>
 
         <div class="moon-box">
           <canvas id="moon-canvas" style="width:100%;height:100%;display:block"></canvas>
           <div class="mono" style="position:absolute;top:10px;left:12px;display:flex;gap:6px;font-size:10px;pointer-events:none;">
-            <span class="badge badge-emerald">✓ 1.50x TRAILING ON</span>
-            <span id="moon-ath-pill" class="badge badge-amber">ATH 19.52x</span>
+            <span id="moon-status-pill" class="badge badge-emerald">● REAL-TIME MAINNET</span>
+            <span id="moon-ath-pill" class="badge badge-amber">ATH 2.000◎</span>
           </div>
         </div>
 
         <div class="mini-grid-3 mono">
-          <div class="mini-cell"><div class="lbl">内盘 60% 已落袋</div><div id="moon-inner-sol" class="val" style="color:#6ee7b7">+0.142◎</div></div>
-          <div class="mini-cell"><div class="lbl">40% 底仓浮盈</div><div id="moon-sol" class="val glow-gold">+1.846◎</div></div>
-          <button id="moon-close-btn" onclick="closeMoonbagTarget()" class="btn btn-danger" style="justify-content:center;flex-direction:column;gap:1px;">
-            <span>市价止盈</span>
-            <span style="font-size:9px;opacity:0.8;font-weight:500">JITO 0ms SELL</span>
-          </button>
+          <div class="mini-cell"><div id="moon-c1-lbl" class="lbl">已结净盈亏</div><div id="moon-inner-sol" class="val" style="color:#6ee7b7">+0.000◎</div></div>
+          <div class="mini-cell"><div id="moon-c2-lbl" class="lbl">当前持仓敞口</div><div id="moon-sol" class="val glow-gold">0.000◎</div></div>
+          <a id="moon-diag-btn" href="/api/diagnostics" target="_blank" rel="noopener" class="btn btn-cyan" style="justify-content:center;flex-direction:column;gap:1px;text-decoration:none;">
+            <span>诊断日志</span>
+            <span style="font-size:9px;opacity:0.8;font-weight:500">/api/diagnostics ↗</span>
+          </a>
         </div>
       </div>
     </section>
@@ -1013,11 +1013,14 @@
     }
 
     // =========================================================================
-    // 5. MOONBAG COMET CANVAS (Live Outer Moonbag or Showcase Curve)
+    // 5. REAL-TIME EQUITY & OUTER MOONBAG COMET CANVAS (100% Real Data by Default)
     // =========================================================================
     const mCanvas = document.getElementById('moon-canvas'), mCtx = mCanvas.getContext('2d');
     let mW = 0, mH = 0, moonProg = 1, moonTargetMax = 23;
-    let moonSeries = [1.0,1.18,1.38,1.54,2.05,1.82,2.55,3.4,4.3,3.85,5.4,7.1,6.4,8.9,11.4,10.2,13.1,15.6,14.5,17.2,18.7,19.52];
+    let demoModeActive = false;
+    let simInitSol = 2.0;
+    let realEquitySeries = [2.0, 2.0];
+    let moonSeries = [1.0, 1.0];
     const exhaustSparks = [];
 
     function resizeMoon() {
@@ -1031,9 +1034,59 @@
 
     function drawMoon(t) {
       mCtx.clearRect(0, 0, mW, mH);
-      const padL = 14, padR = 46, padT = 34, padB = 20, plotW = mW - padL - padR, plotH = mH - padT - padB;
+      const padL = 14, padR = 52, padT = 34, padB = 20, plotW = mW - padL - padR, plotH = mH - padT - padB;
+      const isMoonMode = demoModeActive || !!liveMoonbagMint;
+
+      if (!isMoonMode) {
+        // REAL-TIME ACCOUNT EQUITY CURVE (SOL)
+        const series = realEquitySeries.length >= 2 ? realEquitySeries : [simInitSol, simInitSol];
+        const minV = Math.min(...series, simInitSol) - 0.05;
+        const maxV = Math.max(...series, simInitSol) + 0.05;
+        const span = Math.max(0.1, maxV - minV);
+        const gridVals = [minV + span * 0.15, simInitSol, maxV - span * 0.15];
+        gridVals.forEach(val => {
+          const y = padT + plotH * (1 - (val - minV) / span);
+          const isBase = Math.abs(val - simInitSol) < 1e-4;
+          mCtx.strokeStyle = isBase ? 'rgba(0,229,255,0.4)' : 'rgba(148,163,184,0.12)';
+          mCtx.setLineDash(isBase ? [4,4] : []);
+          mCtx.beginPath(); mCtx.moveTo(padL, y); mCtx.lineTo(mW - padR, y); mCtx.stroke();
+          mCtx.setLineDash([]);
+          mCtx.fillStyle = isBase ? '#00e5ff' : '#64748b';
+          mCtx.font = '700 9px ui-monospace, monospace';
+          mCtx.fillText(val.toFixed(2) + '◎', mW - padR + 5, y + 3);
+        });
+
+        const pts = series.map((v, i) => ({
+          x: padL + (i / Math.max(1, series.length - 1)) * plotW,
+          y: padT + plotH * (1 - (v - minV) / span),
+          v
+        }));
+
+        mCtx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y));
+        mCtx.lineTo(pts[pts.length - 1].x, mH - padB);
+        mCtx.lineTo(pts[0].x, mH - padB);
+        mCtx.closePath();
+        const grad = mCtx.createLinearGradient(0, padT, 0, mH - padB);
+        grad.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.24)`);
+        grad.addColorStop(1, `rgba(${currentAura.c2Rgb}, 0.02)`);
+        mCtx.fillStyle = grad; mCtx.fill();
+
+        const lg = mCtx.createLinearGradient(padL, 0, mW - padR, 0);
+        lg.addColorStop(0, currentAura.c2); lg.addColorStop(1, currentAura.c1);
+        mCtx.strokeStyle = lg; mCtx.lineWidth = 2.8; mCtx.shadowBlur = 14; mCtx.shadowColor = currentAura.c1;
+        mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y)); mCtx.stroke(); mCtx.shadowBlur = 0;
+
+        const tip = pts[pts.length - 1];
+        mCtx.fillStyle = '#fff'; mCtx.shadowBlur = 16; mCtx.shadowColor = currentAura.c1;
+        mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 4.2, 0, Math.PI * 2); mCtx.fill(); mCtx.shadowBlur = 0;
+        return;
+      }
+
+      // OUTER MOONBAG / PROMO ROCKET MODE
       const levels = moonTargetMax > 26 ? [1.5, 10, 20, 30] : [1.5, 5, 10, 15, 20];
       levels.forEach(val => {
+        if (val > moonTargetMax) return;
         const y = padT + plotH * (1 - val / moonTargetMax);
         mCtx.strokeStyle = val === 1.5 ? 'rgba(0,229,255,0.45)' : 'rgba(148,163,184,0.12)';
         mCtx.setLineDash(val === 1.5 ? [4,4] : []);
@@ -1047,16 +1100,13 @@
       const pts = [], flPts = []; let peak = 1;
       for (let i = 0; i < count; i++) {
         let v = moonSeries[i];
-        if (i === count - 1 && moonProg >= 1) v += Math.sin(t * 0.0045) * 0.18;
+        if (demoModeActive && i === count - 1 && moonProg >= 1) v += Math.sin(t * 0.0045) * 0.18;
         if (v > peak) peak = v;
         const x = padL + (i / (moonSeries.length - 1)) * plotW;
         const y = padT + plotH * (1 - Math.min(moonTargetMax, v) / moonTargetMax);
         pts.push({ x, y, v });
         const fv = peak >= 1.5 ? peak * 0.78 : 0.75;
         flPts.push({ x, y: padT + plotH * (1 - fv / moonTargetMax) });
-        const barH = Math.min(plotH * 0.25, (v / moonTargetMax) * plotH * 0.28);
-        mCtx.fillStyle = `rgba(${currentAura.c1Rgb}, 0.12)`;
-        mCtx.fillRect(x - 2, mH - padB - barH, 4, barH);
       }
 
       mCtx.beginPath();
@@ -1090,19 +1140,16 @@
       document.getElementById('moon-mult').textContent = curStr;
       document.getElementById('moon-floor').textContent = '止盈防线 ' + flrStr;
       document.getElementById('moon-ath-pill').textContent = 'ATH ' + peak.toFixed(2) + 'x';
-      document.getElementById('kpi-moon').textContent = curStr;
-      document.getElementById('kpi-moon-pct').textContent = '+' + Math.round((tip.v - 1)*100).toLocaleString() + '%';
-      document.getElementById('kpi-floor').textContent = flrStr;
+      if (demoModeActive) {
+        document.getElementById('kpi-moon').textContent = curStr;
+        document.getElementById('kpi-moon-pct').textContent = '+' + Math.round((tip.v - 1)*100).toLocaleString() + '%';
+      }
     }
 
-    // 60fps Master Loop
-    let lastAmbient = 0, frames = 0, lastFps = performance.now();
+    // 60fps Master Loop (Zero fake ambient particles: 100% real mainnet events!)
+    let frames = 0, lastFps = performance.now();
     function loop(now) {
       drawWarpBg(now); drawShield3D(now); drawMoon(now);
-      if (now - lastAmbient > 1600 && missiles.length < 3) {
-        spawnMissile('rug', null, null, null, true);
-        lastAmbient = now;
-      }
       if (moonProg < 1) moonProg = Math.min(1, moonProg + 0.009);
       frames++;
       if (now - lastFps >= 1000) {
@@ -1314,18 +1361,79 @@
       document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sum.grad_rate_pct||0).toFixed(1)}%`;
     }
 
+    function syncRealEquityAndPeak(active, closed) {
+      if (demoModeActive) return;
+      // 1. Compute real best multiple across all active + closed positions
+      let bestMult = 0;
+      let bestSym = '';
+      const allPos = [...(active || []), ...(closed || [])];
+      allPos.forEach(p => {
+        if (p.outer_open_price > 0 && p.outer_peak_price > 0) {
+          const m = p.outer_peak_price / p.outer_open_price;
+          if (m > bestMult) { bestMult = m; bestSym = tokenLabel(p.token_symbol, p.mint); }
+        }
+        const entryP = p.fill_price_sol_per_m || p.signal_price_sol_per_m || 0;
+        const peakP = p.peak_price_sol_per_m || 0;
+        if (entryP > 0 && peakP > 0) {
+          const m = peakP / entryP;
+          if (m > bestMult) { bestMult = m; bestSym = tokenLabel(p.token_symbol, p.mint); }
+        }
+      });
+      if (bestMult > 0) {
+        document.getElementById('kpi-moon').textContent = bestMult.toFixed(2) + 'x';
+        const pct = (bestMult - 1) * 100;
+        document.getElementById('kpi-moon-pct').textContent = (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+        document.getElementById('kpi-floor').textContent = bestSym;
+      } else {
+        document.getElementById('kpi-moon').textContent = '--';
+        document.getElementById('kpi-moon-pct').textContent = '待首笔';
+        document.getElementById('kpi-floor').textContent = '-22% 移动止盈';
+      }
+
+      // 2. Build chronological real equity curve from closed positions
+      const chron = [...(closed || [])].reverse();
+      let eq = simInitSol;
+      const eqArr = [simInitSol];
+      chron.forEach(p => {
+        eq += Number(p.realized_net_sol || 0);
+        eqArr.push(Number(eq.toFixed(4)));
+      });
+      if (eqArr.length === 1) eqArr.push(simInitSol);
+      realEquitySeries = eqArr;
+
+      if (!liveMoonbagMint) {
+        const curEq = eqArr[eqArr.length - 1];
+        const athEq = Math.max(...eqArr);
+        const netSol = curEq - simInitSol;
+        document.getElementById('moon-tag').textContent = 'LIVE EQUITY 净值曲线';
+        document.getElementById('moon-sym').textContent = `基准 ${simInitSol.toFixed(2)} SOL`;
+        document.getElementById('moon-mult').textContent = curEq.toFixed(3) + '◎';
+        document.getElementById('moon-floor').textContent = `初始本金 ${simInitSol.toFixed(2)}◎`;
+        document.getElementById('moon-ath-pill').textContent = `ATH ${athEq.toFixed(3)}◎`;
+        document.getElementById('moon-inner-sol').textContent = `${netSol >= 0 ? '+' : ''}${netSol.toFixed(3)}◎`;
+      }
+    }
+
     function applyLiveSnapshot(live) {
       if (!live) return;
       const mode = (live.mode || 'shadow').toUpperCase();
       document.getElementById('mode-badge').textContent = mode;
       const s = live.summary || {};
+      if (s.initial_balance_sol !== undefined && s.initial_balance_sol !== null) {
+        simInitSol = Number(s.initial_balance_sol);
+        document.getElementById('kpi-init-tag').textContent = `初始 ${simInitSol.toFixed(2)}◎`;
+      }
       if (s.wallet_balance_sol !== undefined && s.wallet_balance_sol !== null) {
-        document.getElementById('kpi-sol').textContent = Number(s.wallet_balance_sol).toFixed(2);
+        document.getElementById('kpi-sol').textContent = Number(s.wallet_balance_sol).toFixed(3);
       } else {
-        document.getElementById('kpi-sol').textContent = mode === 'SHADOW' ? 'SIM' : '--';
+        document.getElementById('kpi-sol').textContent = '--';
       }
       if (s.open_exposure_sol !== undefined) {
-        document.getElementById('kpi-exp').textContent = Number(s.open_exposure_sol).toFixed(3) + ' SOL';
+        const exp = Number(s.open_exposure_sol);
+        document.getElementById('kpi-exp').textContent = exp.toFixed(3) + ' SOL';
+        if (!liveMoonbagMint && !demoModeActive) {
+          document.getElementById('moon-sol').textContent = exp.toFixed(3) + '◎';
+        }
       }
       if (live.stream?.last_slot) {
         document.getElementById('hdr-slot').textContent = '#' + Number(live.stream.last_slot).toLocaleString();
@@ -1336,13 +1444,15 @@
         document.body.classList.toggle('kill-lockdown', killSwitchActive);
         document.getElementById('kill-banner').classList.toggle('hidden', !killSwitchActive);
       }
-      if (risk.max_daily_loss_sol) {
-        const loss = Math.abs(Number(risk.daily_loss_sol || 0));
-        const maxL = Number(risk.max_daily_loss_sol);
+      const maxL = Number(risk.daily_loss_limit_sol || risk.max_daily_loss_sol || 0);
+      if (maxL > 0) {
+        const dailyNet = Number(risk.daily_net_sol ?? -(risk.daily_loss_sol || 0));
+        const loss = Math.max(0, -dailyNet);
         const pct = Math.min(100, Math.round((loss / maxL) * 100));
-        document.getElementById('kpi-loss').innerHTML = `${loss.toFixed(2)} <span style="font-size:11px;color:#94a3b8">/ ${maxL.toFixed(2)}◎</span>`;
+        document.getElementById('kpi-loss').innerHTML = `${loss.toFixed(3)} <span style="font-size:11px;color:#94a3b8">/ ${maxL.toFixed(2)}◎</span>`;
         document.getElementById('kpi-loss-pct').textContent = pct + '%';
         document.getElementById('kpi-loss-bar').style.width = Math.max(4, pct) + '%';
+        document.getElementById('kpi-risk-tag').textContent = risk.cooldown_remaining_sec > 0 ? `COOLDOWN ${risk.cooldown_remaining_sec}s` : 'ARMED';
       }
     }
 
@@ -1371,6 +1481,7 @@
         if (posData) {
           renderActivePositions(posData.active || []);
           renderFills(liveData?.recent_orders || [], posData.closed || []);
+          syncRealEquityAndPeak(posData.active || [], posData.closed || []);
         }
         if (attrR.ok) {
           const ad = await attrR.json();
@@ -1511,14 +1622,19 @@
       for (let i = 0; i < 10; i++) setTimeout(() => spawnMissile('rug', null, i % 6, null, true), i * 85);
     }
     function triggerRocket30x() {
+      demoModeActive = true;
+      document.getElementById('moon-tag').textContent = 'PROMO DEMO 40%';
+      document.getElementById('moon-sym').textContent = '$NEKO (演示)';
       moonSeries = [1.0,1.25,1.54,2.2,3.6,5.1,4.7,7.8,11.2,10.1,14.6,18.2,19.52,17.8,22.4,25.9,24.5,28.1,30.84];
       moonTargetMax = 34; moonProg = 0.06; sfx('rocket'); flashScreen('rgba(255,184,0,0.28)');
-      toast('🚀 外盘 40% Moonbag 无上限移动止盈演示冲刺至 30.84x!');
+      toast('🚀 宣传演示：外盘 40% Moonbag 无上限移动止盈冲刺至 30.84x（8秒后恢复真实数据）');
+      setTimeout(() => { demoModeActive = false; pollBackend(); }, 8500);
     }
 
     let promoTimers = [];
     function runOmegaPromo() {
       promoTimers.forEach(clearTimeout); promoTimers = [];
+      demoModeActive = true;
       document.body.classList.add('promo-active');
       const hud = document.getElementById('director-hud');
       const sc = document.getElementById('dir-scene'), bar = document.getElementById('dir-bar');
@@ -1553,7 +1669,9 @@
       }, 9400));
 
       promoTimers.push(setTimeout(() => {
+        demoModeActive = false;
         hud.classList.add('hidden'); document.body.classList.remove('promo-active');
+        pollBackend();
       }, 13000));
     }
 
