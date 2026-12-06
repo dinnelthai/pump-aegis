@@ -80,6 +80,7 @@ class LiveBotRunner:
             trader=trader,
             require_observed_create=scfg.require_observed_create,
             block_entries_after_gap=scfg.block_entries_after_gap,
+            self_wallet=self.executor.wallet_str if self.executor is not None else "",
         )
         self.engine.trading_mode = self.mode
         if trader is not None:
@@ -197,6 +198,8 @@ class LiveBotRunner:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.executor is not None:
             await self.executor.broadcaster.close()
+        if self.engine is not None:
+            await self.engine.signal_hub.close()
         if self.rpc is not None:
             await self.rpc.close()
         self.store.close()

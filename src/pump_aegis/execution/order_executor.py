@@ -392,6 +392,7 @@ class PumpOrderExecutor:
         token_program: str,
         priority_fee_lamports: int,
         urgent: bool = False,
+        close_base_ata: bool = False,
     ) -> OrderResult:
         pool = await self.get_pool(mint)
         if pool is None:
@@ -401,6 +402,9 @@ class PumpOrderExecutor:
             ixs = compute_budget_ixs(self.ecfg.amm_sell_compute_unit_limit, priority_fee_lamports)
             ixs.append(build_create_ata_idempotent_ix(self.wallet, self.wallet, WSOL_MINT, TOKEN_PROGRAM))
             ixs.append(build_amm_sell_v2_ix(self.wallet, pool, tp, token_amount_raw, min_sol_out_lamports))
+            if close_base_ata:
+                base_ata = associated_token_address(self.wallet, pool.base_mint, tp)
+                ixs.append(build_close_token_account_ix(base_ata, self.wallet, self.wallet, tp))
             if self.ecfg.unwrap_wsol_after_amm_sell:
                 wsol_ata = associated_token_address(self.wallet, WSOL_MINT, TOKEN_PROGRAM)
                 ixs.append(build_close_token_account_ix(wsol_ata, self.wallet, self.wallet, TOKEN_PROGRAM))
@@ -428,8 +432,11 @@ class PumpOrderExecutor:
         if not accepted:
             return OrderResult(False, "SEND_FAILED", side, venue, sig=sig, error="no sender accepted tx", latency_ms=(time.monotonic() - t0) * 1000)
 
-        deadline = t0 + self.scfg.confirm_timeout_sec
+        timeout_sec = self.scfg.buy_confirm_timeout_sec if side == "BUY" else self.scfg.confirm_timeout_sec
+        max_rebroadcasts = self.scfg.buy_max_rebroadcasts if side == "BUY" else None
+        deadline = t0 + timeout_sec
         last_rebroadcast = time.monotonic()
+        rebroadcasts_done = 0
         poll = self.scfg.confirm_poll_ms / 1000.0
         status: Optional[Dict[str, Any]] = None
         rebroadcast_tasks: Set[asyncio.Task] = set()
@@ -448,9 +455,11 @@ class PumpOrderExecutor:
                 now = time.monotonic()
                 if (now - last_rebroadcast) * 1000 >= self.scfg.rebroadcast_interval_ms:
                     last_rebroadcast = now
-                    rb_task = asyncio.create_task(self.broadcaster.broadcast(tx_b64))
-                    rebroadcast_tasks.add(rb_task)
-                    rb_task.add_done_callback(rebroadcast_tasks.discard)
+                    if max_rebroadcasts is None or rebroadcasts_done < max_rebroadcasts:
+                        rebroadcasts_done += 1
+                        rb_task = asyncio.create_task(self.broadcaster.broadcast(tx_b64))
+                        rebroadcast_tasks.add(rb_task)
+                        rb_task.add_done_callback(rebroadcast_tasks.discard)
                     try:
                         if await self.rpc.get_block_height() > last_valid_height:
                             status = None

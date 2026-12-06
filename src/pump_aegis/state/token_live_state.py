@@ -31,10 +31,12 @@ class TokenLiveState:
         mint: str,
         cfg: StrategyConfig,
         reputation: ReputationStore,
+        self_wallet: str = "",
     ) -> None:
         self.mint: str = mint
         self._cfg: StrategyConfig = cfg
         self._rep: ReputationStore = reputation
+        self.self_wallet: str = self_wallet
 
         # 1. Anchor & lifecycle flags
         self.dev_wallet: str = "UNKNOWN_DEV"
@@ -404,6 +406,14 @@ class TokenLiveState:
             )
 
         wallet = ev.trader_wallet or ev.ori_sender or ev.caller
+        # Self-trading wallet events update objective price/reserves above, but must NEVER pollute
+        # organic buyer dispersion, insider/zero-buy dump alarms, or syndicate bridge attribution.
+        if self.self_wallet and wallet == self.self_wallet:
+            if self.curve_pct >= self.peak_curve_pct:
+                self.peak_curve_pct = self.curve_pct
+                self.peak_ts = ev.block_time
+            return res
+
         is_mev = deny.is_mev_bot(wallet) or deny.is_mev_bot(ev.caller)
         is_pub_bot = self._rep.is_global_public_bot(wallet)
         s_off = self.slot_offset(ev.slot)
@@ -582,7 +592,7 @@ class TokenLiveState:
 
     def record_late_tx_fee(self, slot: int, kind: EventKind, wallet: str, gas_lamports: int) -> None:
         """Backfill non-default tx fee into Master 1 sync-gas bucket when `ws_logs` beat `yellowstone`/`helius_tx`."""
-        if not wallet or wallet == "0x0" or kind not in (EventKind.BUY, EventKind.SELL):
+        if not wallet or wallet == "0x0" or (self.self_wallet and wallet == self.self_wallet) or kind not in (EventKind.BUY, EventKind.SELL):
             return
         deny = self._cfg.denylist
         if deny.is_mev_bot(wallet) or self._rep.is_global_public_bot(wallet):

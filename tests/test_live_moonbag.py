@@ -37,8 +37,8 @@ class MoonbagExecutor(FakeExecutor):
     async def amm_price(self, mint: str) -> float:
         return self.amm_prices.pop(0) if len(self.amm_prices) > 1 else self.amm_prices[0]
 
-    async def sell_amm(self, mint, tokens, min_out, token_program, priority_fee_lamports, urgent=False) -> OrderResult:
-        self.calls.append({"side": "SELL_AMM", "tokens": tokens, "min_out": min_out})
+    async def sell_amm(self, mint, tokens, min_out, token_program, priority_fee_lamports, urgent=False, close_base_ata=False) -> OrderResult:
+        self.calls.append({"side": "SELL_AMM", "tokens": tokens, "min_out": min_out, "close_base_ata": close_base_ata})
         self.held -= tokens
         return OrderResult(True, "CONFIRMED", "SELL", "AMM", sig="AMMSIG", slot=400, block_time=3_000, lamports_delta=120_000_000, token_delta_raw=-tokens, price_sol_per_m=0.09)
 

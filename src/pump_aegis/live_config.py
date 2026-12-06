@@ -106,6 +106,8 @@ class SenderSettings:
     urgent_tip_multiplier: float = 2.0
     max_tip_bps_of_order: int = 0
     rebroadcast_interval_ms: int = 400
+    buy_confirm_timeout_sec: float = 2.0
+    buy_max_rebroadcasts: int = 1
     confirm_timeout_sec: float = 30.0
     confirm_poll_ms: int = 400
     confirm_commitment: str = "confirmed"
@@ -118,6 +120,7 @@ class ExecutionCfg:
     amm_sell_compute_unit_limit: int = 220_000
     buy_priority_fee_lamports: int = 100_000
     default_total_fee_bps: int = 125
+    max_allowed_fee_bps: int = 250
     reject_cashback_coins: bool = True
     reject_mayhem_coins: bool = False
     unwrap_wsol_after_amm_sell: bool = True

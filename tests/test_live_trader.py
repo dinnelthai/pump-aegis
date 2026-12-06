@@ -197,7 +197,7 @@ def test_live_trader_full_lifecycle_exact_pnl_and_sell_escalation(tmp_path: Path
     assert buy_call["min_tokens"] < 3_500_000_000_000  # chain-enforced 10% max-price cap
     sells = [c for c in ex.calls if c["side"] == "SELL"]
     assert len(sells) == 2 and sells[1]["fee"] > sells[0]["fee"]  # escalated priority fee
-    assert sells[0]["close_ata"] is True and sells[1]["close_ata"] is False
+    assert sells[0]["close_ata"] is True and sells[1]["close_ata"] is True  # retry still reclaims ATA rent
 
     assert MINT not in trader.active_positions and len(trader.closed_positions) == 1
     closed = trader.closed_positions[0]

@@ -134,6 +134,9 @@ urgent_tip_multiplier = 2.0
 # Non-urgent tip cap in bps of order notional (150 bps = 1.5% max per leg; urgent SL/emergency uncapped)
 max_tip_bps_of_order = 150
 rebroadcast_interval_ms = 400
+# Buy orders use a short confirmation window & capped rebroadcasts to avoid toxic late fills on dumps
+buy_confirm_timeout_sec = 2.0
+buy_max_rebroadcasts = 1
 confirm_timeout_sec = 30.0
 confirm_poll_ms = 400
 confirm_commitment = "confirmed"
@@ -145,6 +148,8 @@ amm_sell_compute_unit_limit = 220000
 buy_priority_fee_lamports = 100000
 # Fallback total fee (protocol + creator + buyback) when no TradeEvent fee seen yet
 default_total_fee_bps = 125
+# Reject coins whose observed on-chain fee (protocol + creator) exceeds this cap (250 bps = 2.5%)
+max_allowed_fee_bps = 250
 reject_cashback_coins = true
 reject_mayhem_coins = false
 unwrap_wsol_after_amm_sell = true

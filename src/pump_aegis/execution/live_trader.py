@@ -174,6 +174,10 @@ class LiveTrader:
                 self.rejected_signals += 1
                 self.store.record_risk_event("ENTRY_REJECTED", "MAYHEM_COIN", mint)
                 return None
+            if ecfg.max_allowed_fee_bps > 0 and state.fee_bps_total > ecfg.max_allowed_fee_bps:
+                self.rejected_signals += 1
+                self.store.record_risk_event("ENTRY_REJECTED", f"HIGH_FEE_BPS:{state.fee_bps_total}", mint)
+                return None
         decision = self.risk.check_entry(
             card,
             open_positions=len(self.active_positions) + len(self._pending_buys),
@@ -259,9 +263,19 @@ class LiveTrader:
                     return self._cancel_buy(pos, "BUY_CANCELLED_CASHBACK_COIN")
             pos.token_program = token_program
             fee_bps = self._fee_bps(mint)
+            if ecfg.max_allowed_fee_bps > 0 and fee_bps > ecfg.max_allowed_fee_bps:
+                return self._cancel_buy(pos, f"BUY_CANCELLED_HIGH_FEE_BPS:{fee_bps}")
             spend = int(round(pos.order_sol * 1e9))
-            max_price = pos.signal_price_sol_per_m * (1.0 + pos.max_buy_slippage_pct)
-            min_tokens = min_tokens_out_for_max_price(spend, max_price, fee_bps)
+            st_quote = self._states.get(mint)
+            if st_quote is not None and st_quote.last_v_sol_lamports > 0 and st_quote.last_v_tok_raw > 0:
+                # Quote against actual post-trade virtual reserves so large impulse buys do not cause false slippage rejects.
+                expected_tok = quote_tokens_out_for_sol_in(
+                    spend, st_quote.last_v_sol_lamports, st_quote.last_v_tok_raw, fee_bps
+                )
+                min_tokens = max(1, int(expected_tok * max(0.0, 1.0 - pos.max_buy_slippage_pct)))
+            else:
+                max_price = pos.signal_price_sol_per_m * (1.0 + pos.max_buy_slippage_pct)
+                min_tokens = min_tokens_out_for_max_price(spend, max_price, fee_bps)
             res = await self.executor.buy(mint, spend, min_tokens, token_program)
             self._log_order(pos, res)
             pos.buy_sig = res.sig
@@ -382,11 +396,14 @@ class LiveTrader:
                     est = int(tokens / 1e12 * ref * 1e9 * (10_000 - self._fee_bps(mint)) / 10_000)
                     res = OrderResult(True, "SIMULATED", "SELL", venue, sig=f"DRYRUN_SELL_{mint[:8]}_{attempt}", lamports_delta=est, token_delta_raw=-tokens, price_sol_per_m=ref)
                 elif venue == "AMM":
-                    res = await self.executor.sell_amm(mint, tokens, min_out, pos.token_program, inst.priority_fee_lamports, inst.urgent_zero_ms)
+                    res = await self.executor.sell_amm(
+                        mint, tokens, min_out, pos.token_program, inst.priority_fee_lamports, inst.urgent_zero_ms,
+                        close_base_ata=selling_all and attempt <= 3,
+                    )
                 else:
                     res = await self.executor.sell_curve(
                         mint, tokens, min_out, pos.token_program, inst.priority_fee_lamports, inst.urgent_zero_ms,
-                        close_ata=selling_all and attempt == 1,
+                        close_ata=selling_all and attempt <= 3,
                     )
                 self._log_order(pos, res, attempt)
                 if res.ok:
@@ -514,8 +531,9 @@ class LiveTrader:
                     self.exit_machine.evaluate_tick(pos, fake, TickUpdateResult(is_outer_pool_swap=True), 0, now)  # type: ignore[arg-type]
             elif pos.pending_exit is None and pos.state == PositionLifecycleState.HOLDING_INNER:
                 in_engine = engine_pools is None or mint in engine_pools
-                stale = pos.fill_ts > 0 and (now - pos.fill_ts) > pos.max_hold_sec + 60
-                if (not in_engine) or stale:
+                hold_elapsed = (now - pos.fill_ts) if pos.fill_ts > 0 else 0
+                stale = pos.fill_ts > 0 and hold_elapsed > pos.max_hold_sec + 60
+                if stale or ((not in_engine) and hold_elapsed >= pos.max_hold_sec):
                     st = self._states.get(mint)
                     self.exit_machine._issue_exit(
                         pos=pos,
@@ -534,6 +552,13 @@ class LiveTrader:
         """Restore unclosed positions from SQLite and reconcile token balances on-chain."""
         restored = 0
         for pos in self.store.load_open_positions(mode=self.mode):
+            meta = None
+            if not pos.token_program:
+                try:
+                    meta = await self.executor.resolve_mint_meta(pos.mint, refresh=True)
+                    pos.token_program = meta.token_program
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 bal = await self.executor.token_balance_raw(pos.mint, pos.token_program)
             except Exception:  # noqa: BLE001
@@ -553,7 +578,8 @@ class LiveTrader:
                 self._finalize_close(pos, int(time.time()), "RECOVERED_ZERO_BALANCE")
                 continue
             try:
-                meta = await self.executor.resolve_mint_meta(pos.mint, refresh=True)
+                if meta is None:
+                    meta = await self.executor.resolve_mint_meta(pos.mint, refresh=True)
                 if meta.complete:
                     self._graduated.add(pos.mint)
             except Exception:  # noqa: BLE001

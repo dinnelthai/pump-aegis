@@ -39,6 +39,7 @@ class PumpAegisEngine:
         trader: Optional[Any] = None,
         require_observed_create: bool = False,
         block_entries_after_gap: bool = False,
+        self_wallet: str = "",
     ) -> None:
         self.config_manager = config_manager or HotReloadConfigManager()
         self.cfg: StrategyConfig = self.config_manager.current
@@ -70,6 +71,7 @@ class PumpAegisEngine:
         self.trading_mode: str = getattr(self.trader, "mode", "shadow")
         self.require_observed_create = require_observed_create
         self.block_entries_after_gap = block_entries_after_gap
+        self.self_wallet: str = self_wallet
         self.live_guard_blocks: Dict[str, int] = {"NO_OBSERVED_CREATE": 0, "DATA_GAP": 0}
         self.signal_hub = SignalPushHub()
         self.graph_updater = SyndicateGraphUpdater(self.cfg, self.reputation)
@@ -117,7 +119,7 @@ class PumpAegisEngine:
         self.processed_events += 1
         state = self.active_pools.get(ev.mint)
         if state is None:
-            state = TokenLiveState(ev.mint, self.cfg, self.reputation)
+            state = TokenLiveState(ev.mint, self.cfg, self.reputation, self_wallet=self.self_wallet)
             self.active_pools[ev.mint] = state
 
         tick_res = state.apply_event(ev)
@@ -153,24 +155,34 @@ class PumpAegisEngine:
                     del self._pending_ws_gate_blocks[:-64]
 
         cards = self.evaluator.evaluate_on_buy_swap(state, ev, now_mono_ms=now_mono_ms)
+        accepted_cards: List[SignalCard] = []
         for card in cards:
+            # Guard both BOT auto-entries AND HUMAN pushes against incomplete mid-stream / post-gap ledgers.
+            if self.require_observed_create and not state.has_genesis_mint:
+                self.live_guard_blocks["NO_OBSERVED_CREATE"] += 1
+                continue
+            if self.block_entries_after_gap and state.data_gap:
+                self.live_guard_blocks["DATA_GAP"] += 1
+                continue
+
+            accepted_cards.append(card)
             self.emitted_signals.append(card)
             if len(self.emitted_signals) > self._MAX_EMITTED_SIGNALS:
                 del self.emitted_signals[: len(self.emitted_signals) - self._MAX_EMITTED_SIGNALS]
             self.signal_hub.record_signal_sync(card)
-            if "BOT" in card.target_channels:
-                if self.require_observed_create and not state.has_genesis_mint:
-                    self.live_guard_blocks["NO_OBSERVED_CREATE"] += 1
-                    continue
-                if self.block_entries_after_gap and state.data_gap:
-                    self.live_guard_blocks["DATA_GAP"] += 1
-                    continue
-            if "BOT" in card.target_channels and self.evaluator.mark_bot_entered(state):
+
+            # Claim lifetime single-entry quota ONLY after RiskManager / Trader accepts the order.
+            if (
+                "BOT" in card.target_channels
+                and not self.evaluator.has_bot_entered(state.mint)
+                and state.entry_count < self.cfg.runtime.max_entries_per_mint
+            ):
                 pos = self.shadow_trader.on_bot_signal(card, state)
                 if pos is not None:
+                    self.evaluator.mark_bot_entered(state)
                     self.signal_hub.record_position_sync(pos)
 
-        return cards
+        return accepted_cards
 
     async def process_event_async(
         self,
@@ -189,7 +201,7 @@ class PumpAegisEngine:
         for card in cards:
             await self.signal_hub.broadcast({"type": "SIGNAL", "data": card.to_dict()})
             if "HUMAN" in card.target_channels and self.signal_hub.tg_enabled:
-                await self.signal_hub._send_telegram(format_telegram_signal_markdown(card))
+                self.signal_hub.enqueue_telegram(format_telegram_signal_markdown(card))
         if len(self.shadow_trader.closed_positions) > prev_closed:
             latest_pos = self.shadow_trader.closed_positions[-1]
             await self.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": latest_pos.to_dict()})
