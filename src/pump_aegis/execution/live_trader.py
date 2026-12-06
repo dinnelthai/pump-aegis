@@ -10,7 +10,7 @@ Realized PnL is computed from actual wallet lamport deltas (fees, tips, rent inc
 from __future__ import annotations
 
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 import logging
 import time
 from types import SimpleNamespace
@@ -39,6 +39,9 @@ PositionListener = Callable[[PositionRecord], None]
 
 
 class LiveTrader:
+    _MAX_CLOSED_MEM = 5_000
+    _MAX_STATE_CACHE = 4_096
+
     def __init__(
         self,
         cfg: StrategyConfig,
@@ -61,18 +64,28 @@ class LiveTrader:
         self.position_listener: Optional[PositionListener] = None
 
         self._pending_buys: Dict[str, PositionRecord] = {}
+        # Latches 0ms insider first-sell / zero-buy dump events arriving while buy confirmation is in-flight!
+        self._pending_emergency_notes: Dict[str, str] = {}
         self.active_positions: Dict[str, PositionRecord] = {}
         self.closed_positions: List[PositionRecord] = []
         self.cancelled_buys: List[PositionRecord] = []
         self._closed_grad_flags: Dict[str, bool] = {}
         self._sell_inflight: Set[str] = set()
-        self._states: Dict[str, TokenLiveState] = {}
+        self._states: "OrderedDict[str, TokenLiveState]" = OrderedDict()
         self._amm_prices: Dict[str, float] = {}
         self._graduated: Set[str] = set()
         self._tasks: Set[asyncio.Task] = set()
         self.order_log: Deque[Dict[str, Any]] = deque(maxlen=200)
         self.rejected_signals: int = 0
         self._stop = False
+
+    def _remember_state(self, state: TokenLiveState) -> None:
+        self._states[state.mint] = state
+        self._states.move_to_end(state.mint)
+        while len(self._states) > self._MAX_STATE_CACHE:
+            evicted_mint, _ = self._states.popitem(last=False)
+            if evicted_mint not in self.active_positions:
+                self._amm_prices.pop(evicted_mint, None)
 
     # ------------------------------------------------------------------ infra helpers
     def _spawn(self, coro: Awaitable[Any], name: str) -> asyncio.Task:
@@ -152,7 +165,7 @@ class LiveTrader:
             return None
         ecfg = self.live_cfg.execution
         if state is not None:
-            self._states[mint] = state
+            self._remember_state(state)
             if ecfg.reject_cashback_coins and state.is_cashback:
                 self.rejected_signals += 1
                 self.store.record_risk_event("ENTRY_REJECTED", "CASHBACK_COIN_V3_UNSUPPORTED", mint)
@@ -176,6 +189,7 @@ class LiveTrader:
         pos.mode = self.mode
         pos.token_program = state.token_program if state is not None else ""
         self._pending_buys[mint] = pos
+        self._pending_emergency_notes.pop(mint, None)
         self.risk.record_entry()
         self.store.upsert_position(pos)
         self._spawn(self._run_buy(pos), f"buy:{mint[:8]}")
@@ -186,9 +200,15 @@ class LiveTrader:
         pos = self.active_positions.get(mint)
         if pos is None and mint not in self._pending_buys:
             return None
-        self._states[mint] = state
+        self._remember_state(state)
         if state.is_graduated or state.is_outer_pool:
             self._graduated.add(mint)
+        if mint in self._pending_buys:
+            # Latch one-shot Priority-1 insider/zero-buy dump flags while buy order is confirming on-chain!
+            if self.cfg.exit.insider_emergency_exit_on_first_sell and (
+                tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired
+            ):
+                self._pending_emergency_notes[mint] = "0ms insider first-sell / zero-buy dump fired during pending buy"
         if pos is None or mint in self._sell_inflight:
             return None
         if pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG:
@@ -263,10 +283,12 @@ class LiveTrader:
             price = res.price_sol_per_m if res.price_sol_per_m > 0 else (cost / 1e9) / (tokens / 1e6) * 1e6
             pos.held_token_raw = int(tokens)
             pos.cost_lamports = int(cost)
+            fill_slot = res.slot or pos.signal_slot
+            fill_ts = res.block_time or int(time.time())
             self.exit_machine.confirm_buy_fill(
                 pos,
-                fill_slot=res.slot or pos.signal_slot,
-                fill_ts=res.block_time or int(time.time()),
+                fill_slot=fill_slot,
+                fill_ts=fill_ts,
                 fill_price_sol_per_m=price,
             )
             self.active_positions[mint] = pos
@@ -275,18 +297,47 @@ class LiveTrader:
                 f"BUY {pos.structure} {mint[:8]}… {cost / 1e9:.4f} SOL @ {price:.5f} SOL/M "
                 f"({res.latency_ms:.0f} ms) sig={res.sig[:12]}…"
             )
+
+            # Immediately evaluate latched emergency dumps or adverse curve moves that occurred while buy confirmed!
+            latched_note = self._pending_emergency_notes.pop(mint, None)
+            st_cur = self._states.get(mint)
+            if latched_note is not None:
+                cur_p = st_cur.last_price_sol_per_m if (st_cur is not None and st_cur.last_price_sol_per_m > 0) else price
+                self.exit_machine._issue_exit(
+                    pos=pos,
+                    reason=PositionLifecycleState.EXIT_ALL_EMERGENCY,
+                    sell_fraction=pos.remaining_fraction,
+                    slot=st_cur.last_event_slot if st_cur is not None else fill_slot,
+                    ts=st_cur.last_event_ts if st_cur is not None else fill_ts,
+                    price=cur_p,
+                    urgent=True,
+                    note=latched_note,
+                )
+                self._spawn(self._run_sell(pos), f"sell:{mint[:8]}")
+            elif st_cur is not None and st_cur.last_price_sol_per_m > 0 and st_cur.last_event_slot > fill_slot:
+                synth_tick = TickUpdateResult(
+                    is_valid_inner_swap=not st_cur.is_outer_pool,
+                    is_outer_pool_swap=st_cur.is_outer_pool,
+                )
+                inst = self.exit_machine.evaluate_tick(pos, st_cur, synth_tick, st_cur.last_event_slot, st_cur.last_event_ts)
+                if inst is not None and pos.pending_exit is not None:
+                    self._spawn(self._run_sell(pos), f"sell:{mint[:8]}")
         except Exception as exc:  # noqa: BLE001
             log.exception("buy task failed for %s", mint)
             self._cancel_buy(pos, f"BUY_EXCEPTION: {type(exc).__name__}: {exc}", error=True)
         finally:
             self._pending_buys.pop(mint, None)
+            self._pending_emergency_notes.pop(mint, None)
 
     def _cancel_buy(self, pos: PositionRecord, reason: str, error: bool = False) -> None:
         pos.state = PositionLifecycleState.IDLE
         pos.exit_reason = reason
         pos.last_error = reason if error else ""
         self.cancelled_buys.append(pos)
+        if len(self.cancelled_buys) > self._MAX_CLOSED_MEM:
+            del self.cancelled_buys[: len(self.cancelled_buys) - self._MAX_CLOSED_MEM]
         self._pending_buys.pop(pos.mint, None)
+        self._pending_emergency_notes.pop(pos.mint, None)
         self._notify(pos)
         if error:
             self._alert(f"buy failed {pos.mint[:8]}… {reason}", "error")
@@ -319,7 +370,9 @@ class LiveTrader:
                     break
                 if venue == "AMM" and mint not in self._amm_prices:
                     try:
-                        self._amm_prices[mint] = await self.executor.amm_price(mint)
+                        p_amm = await self.executor.amm_price(mint)
+                        if p_amm > 0:
+                            self._amm_prices[mint] = p_amm
                     except Exception:  # noqa: BLE001
                         pass
                 ref = self._ref_price(pos, venue)
@@ -344,6 +397,10 @@ class LiveTrader:
                 await self._diagnose_sell_failure(pos, res)
                 if pos.held_token_raw <= 0:
                     break
+                # During the 1-3 slot bonding-curve -> PumpSwap migration window, wait briefly without blowing slippage to 100%!
+                if venue == "AMM" and res.error == "pumpswap pool not found" and attempt <= 2:
+                    await asyncio.sleep(0.5)
+                    continue
                 self.exit_machine.escalate_now(pos)
                 await asyncio.sleep(0.15)
             else:
@@ -374,12 +431,20 @@ class LiveTrader:
 
     def _apply_sell_fill(self, pos: PositionRecord, res: OrderResult, tokens_requested: int, ref_price: float) -> None:
         sold = -res.token_delta_raw if res.token_delta_raw < 0 else tokens_requested
-        proceeds = res.lamports_delta if res.lamports_delta > 0 else 0
+        exit_price = res.price_sol_per_m if res.price_sol_per_m > 0 else ref_price
+        if res.lamports_delta > 0:
+            proceeds = res.lamports_delta
+        else:
+            # Guard against `tx_body_unavailable` when pre-trade balance was unknown: estimate net SOL proceeds
+            # instead of booking 0 lamports (-100% fake loss that would trip RiskManager daily/streak breakers).
+            fee_mult = max(0.0, (10_000 - self._fee_bps(pos.mint)) / 10_000.0)
+            proceeds = max(0, int(round((sold / 1e12) * max(0.0, exit_price) * fee_mult * 1e9)))
+            if res.error == "tx_body_unavailable":
+                pos.last_error = "SELL_CONFIRMED_TX_BODY_UNAVAILABLE_ESTIMATED"
         pos.proceeds_lamports += int(proceeds)
         pos.held_token_raw = max(0, pos.held_token_raw - int(sold))
         if res.sig:
             pos.exit_sigs.append(res.sig)
-        exit_price = res.price_sol_per_m if res.price_sol_per_m > 0 else ref_price
         ts = res.block_time or int(time.time())
         self.exit_machine.confirm_exit_fill(pos, exit_slot=res.slot, exit_ts=ts, exit_price_sol_per_m=max(1e-12, exit_price))
         if pos.state == PositionLifecycleState.CLOSED:
@@ -402,6 +467,12 @@ class LiveTrader:
         del self.active_positions[pos.mint]
         self.closed_positions.append(pos)
         self._closed_grad_flags[pos.mint] = pos.mint in self._graduated
+        if len(self.closed_positions) > self._MAX_CLOSED_MEM:
+            dropped = self.closed_positions[: len(self.closed_positions) - self._MAX_CLOSED_MEM]
+            del self.closed_positions[: len(self.closed_positions) - self._MAX_CLOSED_MEM]
+            for dp in dropped:
+                if dp.mint not in self.active_positions:
+                    self._closed_grad_flags.pop(dp.mint, None)
         # Daily PnL buckets use the same wall clock as RiskManager (not chain block time).
         self.store.record_closed_trade(pos, int(time.time()))
         self.risk.record_trade_result(pos.realized_net_sol)

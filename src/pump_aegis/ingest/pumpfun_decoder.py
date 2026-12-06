@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 import hashlib
 import struct
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional
 
 from pump_aegis.config import StrategyConfig
 from pump_aegis.models import ChainEvent, EventKind
 
 # Standard Base58 alphabet for encoding 32-byte Solana Pubkeys from raw Borsh logs/accounts
 _B58_ALPHABET = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+DEFAULT_PUMPFUN_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 
 # Anchor 8-byte discriminators for Pump.fun instructions & events
 ANCHOR_DISC_CREATE = hashlib.sha256(b"global:create").digest()[:8]
@@ -20,6 +22,7 @@ ANCHOR_DISC_SELL = hashlib.sha256(b"global:sell").digest()[:8]
 ANCHOR_DISC_TRADE_EVENT = hashlib.sha256(b"event:TradeEvent").digest()[:8]
 ANCHOR_DISC_CREATE_EVENT = hashlib.sha256(b"event:CreateEvent").digest()[:8]
 ANCHOR_DISC_COMPLETE_EVENT = hashlib.sha256(b"event:CompleteEvent").digest()[:8]
+ANCHOR_DISC_COMPLETE_MIGRATION_EVENT = hashlib.sha256(b"event:CompletePumpAmmMigrationEvent").digest()[:8]
 
 
 def b58encode_32(raw32: bytes) -> str:
@@ -90,11 +93,12 @@ def decode_pumpfun_anchor_log_data(
     if disc == ANCHOR_DISC_CREATE_EVENT:
         return _decode_create_event(raw, slot, block_time, tx_sig, gas_lamports, seq_order)
 
-    # CompleteEvent layout: 8B disc | 32B user | 32B mint | 32B bondingCurve | 8B ts
+    # CompleteEvent layout: 8B disc | 32B user | 32B mint | 32B bondingCurve | 8B ts [| 32B quote_mint]
     if disc == ANCHOR_DISC_COMPLETE_EVENT and len(raw) >= 112:
         user = b58encode_32(raw[8:40])
         mint = b58encode_32(raw[40:72])
         ev_ts = struct.unpack_from("<q", raw, 104)[0]
+        quote_mint = b58encode_32(raw[112:144]) if len(raw) >= 144 else ""
         return ChainEvent(
             mint=mint,
             kind=EventKind.TRANSFER_OR_MIGRATION,
@@ -108,6 +112,30 @@ def decode_pumpfun_anchor_log_data(
             receiver=user,
             ori_sender="39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg",
             gas_lamports=gas_lamports,
+            quote_mint=quote_mint,
+        )
+
+    # CompletePumpAmmMigrationEvent layout: 8B disc | 32B user | 32B mint | u64 mint_amt | u64 sol_amt | u64 fee | 32B curve | i64 ts
+    if disc == ANCHOR_DISC_COMPLETE_MIGRATION_EVENT and len(raw) >= 136:
+        user = b58encode_32(raw[8:40])
+        mint = b58encode_32(raw[40:72])
+        mint_amt_raw = struct.unpack_from("<Q", raw, 72)[0]
+        ev_ts = struct.unpack_from("<q", raw, 128)[0]
+        quote_mint = b58encode_32(raw[168:200]) if len(raw) >= 200 else ""
+        return ChainEvent(
+            mint=mint,
+            kind=EventKind.TRANSFER_OR_MIGRATION,
+            slot=slot,
+            block_time=int(ev_ts) if ev_ts > 0 else block_time,
+            seq_order=seq_order,
+            tx_sig=tx_sig,
+            token_amount_ui=float(mint_amt_raw) / 1_000_000.0 if mint_amt_raw > 0 else 206_900_000.0,
+            trader_wallet="39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg",
+            caller="MIGRATION_PDA",
+            receiver=user,
+            ori_sender="39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg",
+            gas_lamports=gas_lamports,
+            quote_mint=quote_mint,
         )
 
     return None
@@ -289,14 +317,49 @@ def decode_program_logs(
     fallback_block_time: int = 0,
     seq_start: int = 0,
     source: str = "",
+    expected_program_id: str = DEFAULT_PUMPFUN_PROGRAM_ID,
+    require_program_context: bool = False,
 ) -> List[ChainEvent]:
-    """Decode every Pump.fun Anchor event inside one transaction's log messages (order preserved)."""
+    """Decode every authentic Pump.fun Anchor event inside one transaction's log messages.
+
+    Tracks the Solana SVM runtime `Program <id> invoke [<depth>]` / `Program <id> success` call stack
+    so arbitrary third-party contracts that merely mention `6EF8rrect...` in accounts cannot spoof
+    `Program data:` TradeEvent / CreateEvent logs via `sol_log_data`.
+    """
     out: List[ChainEvent] = []
     seq = seq_start
     gas = int(gas_lamports) if gas_lamports is not None else 5000
+    call_stack: List[str] = []
+    saw_invoke_frame = False
+
     for line in logs:
+        if line.startswith("Program ") and not line.startswith(("Program data: ", "Program log: ", "Program consumption: ", "Program return: ")):
+            parts = line.split()
+            if len(parts) >= 3:
+                prog_id, verb = parts[1], parts[2]
+                if verb == "invoke":
+                    saw_invoke_frame = True
+                    call_stack.append(prog_id)
+                    continue
+                if verb in ("success", "failed:"):
+                    if call_stack and call_stack[-1] == prog_id:
+                        call_stack.pop()
+                    elif prog_id in call_stack:
+                        while call_stack and call_stack[-1] != prog_id:
+                            call_stack.pop()
+                        if call_stack:
+                            call_stack.pop()
+                    continue
+
         if not line.startswith("Program data: "):
             continue
+
+        # Enforce active CPI frame provenance whenever SVM invoke headers exist (100% of real Solana txs)
+        # or when explicitly requested. Bare unit-test fixtures without `invoke` lines remain supported.
+        if saw_invoke_frame or require_program_context:
+            if not call_stack or call_stack[-1] != expected_program_id:
+                continue
+
         seq += 1
         ev = decode_pumpfun_anchor_log_data(
             b64_payload=line[len("Program data: ") :].strip(),
@@ -322,16 +385,37 @@ class PurePumpScopeGuard:
          or anomalous non-SOL quote rows (> 120.0 SOL single swap)
     """
 
-    def __init__(self, cfg: StrategyConfig) -> None:
+    def __init__(self, cfg: StrategyConfig, max_tracked_mints: int = 100_000) -> None:
         self.cfg = cfg
-        self._rejected_mints: Set[str] = set()
-        self._verified_opening_mints: Set[str] = set()
-        self._minted_supply_by_mint: Dict[str, float] = {}
+        self.max_tracked_mints = max(1_000, int(max_tracked_mints))
+        self._rejected_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._verified_opening_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._minted_supply_by_mint: "OrderedDict[str, float]" = OrderedDict()
         self.rejected_non_pump_count: int = 0
         self.rejected_supply_count: int = 0
         self.rejected_opening_price_count: int = 0
         self.rejected_oversize_sol_count: int = 0
         self.rejected_non_sol_quote_count: int = 0
+
+    def _mark_rejected(self, mint: str) -> None:
+        self._rejected_mints[mint] = None
+        self._rejected_mints.move_to_end(mint)
+        while len(self._rejected_mints) > self.max_tracked_mints:
+            self._rejected_mints.popitem(last=False)
+
+    def _mark_verified_opening(self, mint: str) -> None:
+        self._verified_opening_mints[mint] = None
+        self._verified_opening_mints.move_to_end(mint)
+        while len(self._verified_opening_mints) > self.max_tracked_mints:
+            self._verified_opening_mints.popitem(last=False)
+
+    def _record_minted_supply(self, mint: str, add_ui: float) -> float:
+        acc = self._minted_supply_by_mint.get(mint, 0.0) + add_ui
+        self._minted_supply_by_mint[mint] = acc
+        self._minted_supply_by_mint.move_to_end(mint)
+        while len(self._minted_supply_by_mint) > self.max_tracked_mints:
+            self._minted_supply_by_mint.popitem(last=False)
+        return acc
 
     def allow_event(self, ev: ChainEvent, program_id: Optional[str] = None) -> bool:
         proto = self.cfg.protocol
@@ -348,16 +432,15 @@ class PurePumpScopeGuard:
 
         # Strategy is calibrated on SOL-paired curves only: reject USDC / pump-coin quoted curves.
         if ev.quote_mint and ev.quote_mint not in _SOL_QUOTE_STRS:
-            self._rejected_mints.add(ev.mint)
+            self._mark_rejected(ev.mint)
             self.rejected_non_sol_quote_count += 1
             return False
 
         if ev.kind == EventKind.MINT:
             if ev.token_amount_ui > 0:
-                acc = self._minted_supply_by_mint.get(ev.mint, 0.0) + ev.token_amount_ui
-                self._minted_supply_by_mint[ev.mint] = acc
+                acc = self._record_minted_supply(ev.mint, ev.token_amount_ui)
                 if acc > proto.max_mint_supply_ui:
-                    self._rejected_mints.add(ev.mint)
+                    self._mark_rejected(ev.mint)
                     self.rejected_supply_count += 1
                     return False
             return True
@@ -366,7 +449,7 @@ class PurePumpScopeGuard:
         if ev.mint in self._minted_supply_by_mint:
             acc_supply = self._minted_supply_by_mint[ev.mint]
             if not (proto.min_mint_supply_ui <= acc_supply <= proto.max_mint_supply_ui):
-                self._rejected_mints.add(ev.mint)
+                self._mark_rejected(ev.mint)
                 self.rejected_supply_count += 1
                 return False
 
@@ -384,10 +467,10 @@ class PurePumpScopeGuard:
             ):
                 price_sol_per_m = ev.sol_amount / (ev.token_amount_ui / 1_000_000.0)
                 if not (proto.inner_min_price_sol_per_m <= price_sol_per_m <= proto.inner_max_price_sol_per_m):
-                    self._rejected_mints.add(ev.mint)
+                    self._mark_rejected(ev.mint)
                     self.rejected_opening_price_count += 1
                     return False
-                self._verified_opening_mints.add(ev.mint)
+                self._mark_verified_opening(ev.mint)
 
         return True
 

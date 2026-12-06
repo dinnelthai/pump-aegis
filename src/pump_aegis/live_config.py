@@ -13,7 +13,7 @@ import re
 import tomllib
 from typing import Any, Dict, List, Optional, Tuple
 
-from pump_aegis.chain.constants import DEFAULT_JITO_TIP_ACCOUNTS
+from pump_aegis.chain.constants import DEFAULT_HELIUS_TIP_ACCOUNTS, DEFAULT_JITO_TIP_ACCOUNTS
 
 _ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 VALID_MODES = ("shadow", "dryrun", "canary", "live")
@@ -100,9 +100,11 @@ class StreamCfg:
 @dataclass
 class SenderSettings:
     tip_accounts: Tuple[str, ...] = DEFAULT_JITO_TIP_ACCOUNTS
+    helius_tip_accounts: Tuple[str, ...] = DEFAULT_HELIUS_TIP_ACCOUNTS
     buy_tip_lamports: int = 1_000_000
     sell_tip_lamports: int = 1_000_000
     urgent_tip_multiplier: float = 2.0
+    max_tip_bps_of_order: int = 0
     rebroadcast_interval_ms: int = 400
     confirm_timeout_sec: float = 30.0
     confirm_poll_ms: int = 400
@@ -119,6 +121,7 @@ class ExecutionCfg:
     reject_cashback_coins: bool = True
     reject_mayhem_coins: bool = False
     unwrap_wsol_after_amm_sell: bool = True
+    allow_gpa_pool_fallback: bool = False
     moonbag_poll_sec: float = 2.0
     max_sell_attempts: int = 6
     wallet_balance_refresh_sec: float = 10.0
@@ -210,7 +213,7 @@ def _fill(cls: Any, data: Dict[str, Any]) -> Any:
     for k, v in data.items():
         if k not in known:
             continue
-        if isinstance(v, list) and k in ("tip_accounts", "allowed_structures"):
+        if isinstance(v, list) and k in ("tip_accounts", "helius_tip_accounts", "allowed_structures"):
             v = tuple(v)
         kwargs[k] = v
     return cls(**kwargs)
@@ -245,6 +248,8 @@ def load_live_config(path: str | Path | None = None, dotenv_path: str | Path = "
     )
     if not cfg.sender.tip_accounts:
         cfg.sender.tip_accounts = DEFAULT_JITO_TIP_ACCOUNTS
+    if not cfg.sender.helius_tip_accounts:
+        cfg.sender.helius_tip_accounts = DEFAULT_HELIUS_TIP_ACCOUNTS
     return cfg
 
 

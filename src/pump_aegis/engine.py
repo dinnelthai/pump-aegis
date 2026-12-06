@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -12,8 +13,8 @@ from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
 from pump_aegis.graph_worker.syndicate_updater import SyndicateGraphUpdater
 from pump_aegis.ingest.pumpfun_decoder import PurePumpScopeGuard, parquet_row_to_chain_event
 from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
-from pump_aegis.models import ChainEvent, EventKind, LethalGateCode, SignalCard
-from pump_aegis.signal_push.ws_notifier import SignalPushHub
+from pump_aegis.models import ChainEvent, CompletedPoolSummary, EventKind, LethalGateCode, SignalCard
+from pump_aegis.signal_push.ws_notifier import SignalPushHub, format_telegram_signal_markdown
 from pump_aegis.state.reputation_store import ReputationStore
 from pump_aegis.state.token_live_state import TokenLiveState
 from pump_aegis.strategy.exit_state_machine import ExitStateMachine
@@ -23,6 +24,9 @@ from pump_aegis.strategy.triggers_s1_s2_s3 import SpecialStructureEvaluator
 
 class PumpAegisEngine:
     """Single-pass streaming microstructure engine driving Auto-Bot, Human Push & Graph Evolution."""
+
+    _MAX_LOGGED_BLOCKED = 100_000
+    _MAX_EMITTED_SIGNALS = 10_000
 
     def __init__(
         self,
@@ -74,7 +78,8 @@ class PumpAegisEngine:
         self.active_pools: Dict[str, TokenLiveState] = {}
         self.emitted_signals: List[SignalCard] = []
         self.processed_events: int = 0
-        self._logged_blocked_mints: set[str] = set()
+        self._logged_blocked_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._pending_ws_gate_blocks: List[Dict[str, Any]] = []
 
     def reload_config_if_changed(self) -> bool:
         if self.config_manager.maybe_reload():
@@ -86,8 +91,18 @@ class PumpAegisEngine:
             self.exit_machine.cfg = self.cfg
             self.shadow_trader.cfg = self.cfg
             self.graph_updater.cfg = self.cfg
+            for st in self.active_pools.values():
+                st._cfg = self.cfg
             return True
         return False
+
+    def ingest_late_fee_events(self, events: Iterable[ChainEvent]) -> None:
+        """Backfill non-default tx fee into active `TokenLiveState` when `ws_logs` beat `yellowstone`/`helius_tx`."""
+        for ev in events:
+            st = self.active_pools.get(ev.mint)
+            if st is not None:
+                wallet = ev.trader_wallet or ev.ori_sender or ev.caller
+                st.record_late_tx_fee(ev.slot, ev.kind, wallet, ev.gas_lamports)
 
     def process_event_sync(
         self,
@@ -122,18 +137,26 @@ class PumpAegisEngine:
         if state.curve_pct >= 18.0 and state.valid_swap_count >= 5 and state.mint not in self._logged_blocked_mints:
             verdict = evaluate_lethal_gates(state, self.cfg, 0.42, self.gate_telemetry)
             if not verdict.passed and verdict.blocked_by != LethalGateCode.NONE:
-                self._logged_blocked_mints.add(state.mint)
-                self.signal_hub.record_gate_block_sync(
+                self._logged_blocked_mints[state.mint] = None
+                self._logged_blocked_mints.move_to_end(state.mint)
+                while len(self._logged_blocked_mints) > self._MAX_LOGGED_BLOCKED:
+                    self._logged_blocked_mints.popitem(last=False)
+                gate_payload = self.signal_hub.record_gate_block_sync(
                     mint=state.mint,
                     gate_code=verdict.blocked_by.value,
                     detail=verdict.detail,
                     curve_pct=state.curve_pct,
                     slot=ev.slot,
                 )
+                self._pending_ws_gate_blocks.append(gate_payload)
+                if len(self._pending_ws_gate_blocks) > 64:
+                    del self._pending_ws_gate_blocks[:-64]
 
         cards = self.evaluator.evaluate_on_buy_swap(state, ev, now_mono_ms=now_mono_ms)
         for card in cards:
             self.emitted_signals.append(card)
+            if len(self.emitted_signals) > self._MAX_EMITTED_SIGNALS:
+                del self.emitted_signals[: len(self.emitted_signals) - self._MAX_EMITTED_SIGNALS]
             self.signal_hub.record_signal_sync(card)
             if "BOT" in card.target_channels:
                 if self.require_observed_create and not state.has_genesis_mint:
@@ -154,11 +177,19 @@ class PumpAegisEngine:
         ev: ChainEvent,
         program_id: Optional[str] = None,
     ) -> List[SignalCard]:
-        """Async wrapper pushing WebSocket & Telegram notifications on new signals and position updates."""
+        """Async wrapper pushing WebSocket & Telegram notifications on new signals, gate blocks, and position updates."""
+        self._pending_ws_gate_blocks.clear()
         prev_closed = len(self.shadow_trader.closed_positions)
         cards = self.process_event_sync(ev, program_id=program_id)
+        if self._pending_ws_gate_blocks:
+            blocks = list(self._pending_ws_gate_blocks)
+            self._pending_ws_gate_blocks.clear()
+            for gp in blocks:
+                await self.signal_hub.broadcast(gp)
         for card in cards:
             await self.signal_hub.broadcast({"type": "SIGNAL", "data": card.to_dict()})
+            if "HUMAN" in card.target_channels and self.signal_hub.tg_enabled:
+                await self.signal_hub._send_telegram(format_telegram_signal_markdown(card))
         if len(self.shadow_trader.closed_positions) > prev_closed:
             latest_pos = self.shadow_trader.closed_positions[-1]
             await self.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": latest_pos.to_dict()})
@@ -170,26 +201,45 @@ class PumpAegisEngine:
             st.data_gap = True
         return len(self.active_pools)
 
-    def sweep_dormant_pools(self, now_ts: int, run_graph_updates: bool = True) -> int:
-        """Archive pools silent >= 15 minutes (`900s`), settle residual positions, and free RAM."""
+    def _evict_dormant_summaries(self, now_ts: int) -> List[CompletedPoolSummary]:
         ttl = self.cfg.runtime.pool_dormant_archive_sec
-        to_evict: List[str] = []
-        for mint, st in self.active_pools.items():
-            if st.last_event_ts > 0 and (now_ts - st.last_event_ts) >= ttl:
-                to_evict.append(mint)
-
+        to_evict = [
+            mint
+            for mint, st in self.active_pools.items()
+            if st.last_event_ts > 0 and (now_ts - st.last_event_ts) >= ttl
+        ]
+        summaries: List[CompletedPoolSummary] = []
         for mint in to_evict:
             st = self.active_pools.pop(mint)
             closed_pos = self.shadow_trader.force_settle_dormant_pool(st)
             if closed_pos is not None:
                 self.signal_hub.record_position_sync(closed_pos)
-            if run_graph_updates:
-                self.graph_updater.ingest_completed_pool(st.to_completed_summary())
-            else:
-                for w in st.to_completed_summary().all_traders:
-                    self.reputation.record_wallet_token_participation(w, st.mint, st.last_event_ts)
+            summaries.append(st.to_completed_summary())
+        return summaries
 
-        return len(to_evict)
+    def sweep_dormant_pools(self, now_ts: int, run_graph_updates: bool = True) -> int:
+        """Archive pools silent >= 15 minutes (`900s`), settle residual positions, and free RAM."""
+        summaries = self._evict_dormant_summaries(now_ts)
+        for summary in summaries:
+            if run_graph_updates:
+                self.graph_updater.ingest_completed_pool(summary)
+            else:
+                for w in summary.all_traders:
+                    self.reputation.record_wallet_token_participation(w, summary.mint, summary.end_ts)
+        return len(summaries)
+
+    async def sweep_dormant_pools_async(self, now_ts: int, run_graph_updates: bool = True) -> int:
+        """Non-blocking sweep for live daemons: offloads Louvain graph evolution to a worker thread."""
+        summaries = self._evict_dormant_summaries(now_ts)
+        if not summaries:
+            return 0
+        if run_graph_updates:
+            await self.graph_updater.ingest_completed_pools_async(summaries)
+        else:
+            for summary in summaries:
+                for w in summary.all_traders:
+                    self.reputation.record_wallet_token_participation(w, summary.mint, summary.end_ts)
+        return len(summaries)
 
     def finalize_all_pools(self, run_graph_updates: bool = False) -> None:
         """Flush all remaining in-memory pools at the end of an offline replay batch."""

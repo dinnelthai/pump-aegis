@@ -619,6 +619,21 @@
       status: null,
     };
 
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[c]));
+    }
+
+    function controlHeaders() {
+      const tok = localStorage.getItem("pump_aegis_token") || "";
+      return tok ? { "X-Aegis-Token": tok } : {};
+    }
+
     function shortMint(m) {
       if (!m || m.length < 14) return m || "-";
       return m.slice(0, 6) + "…" + m.slice(-6);
@@ -691,19 +706,22 @@
 
       box.innerHTML = filtered.slice(0, 40).map((s) => {
         const isSprint = s.structure === "S3";
-        const mm = s.mm_syndicate_badge ? `<span class="mm-badge">${s.mm_syndicate_badge}</span>` : "";
+        const stSafe = esc(s.structure);
+        const mintSafe = esc(s.mint);
+        const mintUrl = encodeURIComponent(String(s.mint || ""));
+        const mm = s.mm_syndicate_badge ? `<span class="mm-badge">${esc(s.mm_syndicate_badge)}</span>` : "";
         return `
           <article class="signal-row">
             <div class="sig-top">
               <div class="sig-ident">
-                <span class="struct-badge struct-${s.structure}">${s.structure} · ${s.branch}</span>
-                <span class="mint-code num" title="${s.mint}">${s.mint}</span>
+                <span class="struct-badge struct-${stSafe}">${stSafe} · ${esc(s.branch)}</span>
+                <span class="mint-code num" title="${mintSafe}">${mintSafe}</span>
                 ${mm}
               </div>
               <div class="sig-links">
-                <span class="num" style="font-size:12px;color:var(--ink-muted)">Slot ${s.slot} · 开盘 ${s.elapsed_sec}s</span>
-                <a href="https://pump.fun/coin/${s.mint}" target="_blank" rel="noreferrer">Pump.fun</a>
-                <a href="https://gmgn.ai/sol/token/${s.mint}" target="_blank" rel="noreferrer">GMGN</a>
+                <span class="num" style="font-size:12px;color:var(--ink-muted)">Slot ${Number(s.slot) || 0} · 开盘 ${Number(s.elapsed_sec) || 0}s</span>
+                <a href="https://pump.fun/coin/${mintUrl}" target="_blank" rel="noreferrer">Pump.fun</a>
+                <a href="https://gmgn.ai/sol/token/${mintUrl}" target="_blank" rel="noreferrer">GMGN</a>
               </div>
             </div>
 
@@ -749,13 +767,13 @@
       const tbody = document.getElementById("posTableBody");
       if (!state.positions.length) return;
       tbody.innerHTML = state.positions.slice(0, 18).map((p) => {
-        const pnl = p.realized_pnl_pct || 0;
+        const pnl = Number(p.realized_pnl_pct) || 0;
         const cls = pnl > 0 ? "pnl-pos" : "pnl-neg";
         return `
           <tr>
-            <td class="num" title="${p.mint}">${shortMint(p.mint)}</td>
-            <td><strong>${p.structure}</strong></td>
-            <td>${p.exit_reason || p.state}</td>
+            <td class="num" title="${esc(p.mint)}">${esc(shortMint(p.mint))}</td>
+            <td><strong>${esc(p.structure)}</strong></td>
+            <td>${esc(p.exit_reason || p.state)}</td>
             <td class="num ${cls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</td>
           </tr>
         `;
@@ -767,10 +785,10 @@
       if (!state.gates.length) return;
       tbody.innerHTML = state.gates.slice(0, 14).map((g) => `
         <tr>
-          <td class="num" title="${g.mint}">${shortMint(g.mint)}</td>
-          <td style="color:var(--hazard-crimson);font-weight:600;">${g.gate}</td>
-          <td class="num">${g.curve_pct.toFixed(1)}%</td>
-          <td style="color:var(--ink-secondary);">${g.detail}</td>
+          <td class="num" title="${esc(g.mint)}">${esc(shortMint(g.mint))}</td>
+          <td style="color:var(--hazard-crimson);font-weight:600;">${esc(g.gate)}</td>
+          <td class="num">${(Number(g.curve_pct) || 0).toFixed(1)}%</td>
+          <td style="color:var(--ink-secondary);">${esc(g.detail)}</td>
         </tr>
       `).join("");
     }
@@ -789,7 +807,7 @@
       btn.disabled = true;
       btn.textContent = "盲测流推演中…";
       try {
-        await fetch("/api/replay-demo?speed_ms=2", { method: "POST" });
+        await fetch("/api/replay-demo?speed_ms=2", { method: "POST", headers: controlHeaders() });
       } finally {
         setTimeout(() => {
           btn.disabled = false;
@@ -800,7 +818,7 @@
     });
 
     document.getElementById("reloadBtn").addEventListener("click", async () => {
-      const res = await fetch("/api/reload-config", { method: "POST" });
+      const res = await fetch("/api/reload-config", { method: "POST", headers: controlHeaders() });
       const data = await res.json();
       document.getElementById("reloadBtn").textContent = data.reloaded ? "已加载新参数" : "参数已是最新";
       setTimeout(() => {

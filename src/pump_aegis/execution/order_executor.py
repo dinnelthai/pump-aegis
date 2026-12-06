@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import OrderedDict
 from dataclasses import dataclass, field
 import logging
 import random
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import httpx
 from solders.instruction import Instruction
@@ -22,6 +23,8 @@ from solders.pubkey import Pubkey
 
 from pump_aegis.chain.constants import (
     ACC_DISC_AMM_POOL,
+    DEFAULT_HELIUS_TIP_ACCOUNTS,
+    DEFAULT_JITO_TIP_ACCOUNTS,
     PUMP_AMM_PROGRAM,
     TOKEN_2022_PROGRAM,
     TOKEN_PROGRAM,
@@ -94,8 +97,16 @@ class TxBroadcaster:
         self.stats: Dict[str, Dict[str, int]] = {}
 
     @property
+    def needs_jito_tip(self) -> bool:
+        return any(s.kind == "jito" or (s.requires_tip and s.kind != "helius_sender") for s in self.senders)
+
+    @property
+    def needs_helius_tip(self) -> bool:
+        return any(s.kind == "helius_sender" for s in self.senders)
+
+    @property
     def tip_required(self) -> bool:
-        return any(s.requires_tip or s.kind in ("jito", "helius_sender") for s in self.senders)
+        return self.needs_jito_tip or self.needs_helius_tip
 
     async def close(self) -> None:
         if self._client is not None:
@@ -196,6 +207,8 @@ def decode_bonding_curve_meta(mint: str, owner_program: str, curve_data: Optiona
 
 
 class PumpOrderExecutor:
+    _CACHE_MAX = 4096
+
     def __init__(
         self,
         keypair: Keypair,
@@ -216,9 +229,21 @@ class PumpOrderExecutor:
         self.scfg = sender_cfg
         self.simulate_only = simulate_only
         self.balance_lamports: Optional[int] = None
-        self._meta_cache: Dict[str, MintMeta] = {}
-        self._pool_cache: Dict[str, AmmPoolInfo] = {}
+        self._meta_cache: "OrderedDict[str, MintMeta]" = OrderedDict()
+        self._pool_cache: "OrderedDict[str, AmmPoolInfo]" = OrderedDict()
         self.orders_sent = 0
+
+    def _put_meta_cache(self, mint: str, meta: MintMeta) -> None:
+        self._meta_cache[mint] = meta
+        self._meta_cache.move_to_end(mint)
+        while len(self._meta_cache) > self._CACHE_MAX:
+            self._meta_cache.popitem(last=False)
+
+    def _put_pool_cache(self, mint: str, info: AmmPoolInfo) -> None:
+        self._pool_cache[mint] = info
+        self._pool_cache.move_to_end(mint)
+        while len(self._pool_cache) > self._CACHE_MAX:
+            self._pool_cache.popitem(last=False)
 
     # ------------------------------------------------------------------ wallet / metadata
     @property
@@ -234,16 +259,17 @@ class PumpOrderExecutor:
 
     async def resolve_mint_meta(self, mint: str, refresh: bool = False) -> MintMeta:
         if not refresh and mint in self._meta_cache:
+            self._meta_cache.move_to_end(mint)
             return self._meta_cache[mint]
         accs = await self.rpc.get_multiple_accounts([mint, str(bonding_curve_pda(mint))])
         mint_acc, curve_acc = accs[0], accs[1]
         meta = decode_bonding_curve_meta(mint, mint_acc.owner if mint_acc else "", curve_acc.data if curve_acc else None)
-        self._meta_cache[mint] = meta
+        self._put_meta_cache(mint, meta)
         return meta
 
     def remember_mint_meta(self, mint: str, token_program: str, is_cashback: bool = False, is_mayhem: bool = False) -> None:
         if token_program and mint not in self._meta_cache:
-            self._meta_cache[mint] = MintMeta(mint=mint, token_program=token_program, is_cashback=is_cashback, is_mayhem=is_mayhem)
+            self._put_meta_cache(mint, MintMeta(mint=mint, token_program=token_program, is_cashback=is_cashback, is_mayhem=is_mayhem))
 
     async def token_balance_raw(self, mint: str, token_program: str) -> int:
         ata = associated_token_address(self.wallet, mint, token_program or TOKEN_PROGRAM)
@@ -252,26 +278,30 @@ class PumpOrderExecutor:
 
     async def get_pool(self, mint: str) -> Optional[AmmPoolInfo]:
         if mint in self._pool_cache:
+            self._pool_cache.move_to_end(mint)
             return self._pool_cache[mint]
         key = canonical_pump_pool_pda(mint)
         acc = await self.rpc.get_account(str(key))
         info: Optional[AmmPoolInfo] = None
         if acc is not None and acc.data[:8] == ACC_DISC_AMM_POOL:
             info = decode_amm_pool_account(key, acc.data)
-        else:
-            # Fallback: search pools by base_mint (offset 43) + WSOL quote (offset 75)
-            found = await self.rpc.get_program_accounts(
-                str(PUMP_AMM_PROGRAM),
-                [
-                    {"memcmp": {"offset": 43, "bytes": mint}},
-                    {"memcmp": {"offset": 75, "bytes": str(WSOL_MINT)}},
-                ],
-            )
-            if found:
-                best = max(found, key=lambda a: a.lamports)
-                info = decode_amm_pool_account(pk(best.pubkey), best.data)
+        elif self.ecfg.allow_gpa_pool_fallback:
+            # Optional fallback only when explicitly enabled: commercial RPCs often 403/timeout on PumpSwap GPA.
+            try:
+                found = await self.rpc.get_program_accounts(
+                    str(PUMP_AMM_PROGRAM),
+                    [
+                        {"memcmp": {"offset": 43, "bytes": mint}},
+                        {"memcmp": {"offset": 75, "bytes": str(WSOL_MINT)}},
+                    ],
+                )
+                if found:
+                    best = max(found, key=lambda a: a.lamports)
+                    info = decode_amm_pool_account(pk(best.pubkey), best.data)
+            except RpcError as exc:
+                log.debug("getProgramAccounts pool fallback skipped for %s: %s", mint, exc)
         if info is not None:
-            self._pool_cache[mint] = info
+            self._put_pool_cache(mint, info)
         return info
 
     async def amm_price(self, mint: str) -> float:
@@ -286,11 +316,33 @@ class PumpOrderExecutor:
         return amm_price_sol_per_m(base_raw, quote_raw, pool.virtual_quote_reserves)
 
     # ------------------------------------------------------------------ orders
-    def _tip_lamports(self, side: str, urgent: bool) -> int:
+    def _tip_lamports(self, side: str, urgent: bool, notional_lamports: int = 0) -> int:
         if not self.broadcaster.tip_required:
             return 0
         base = self.scfg.buy_tip_lamports if side == "BUY" else self.scfg.sell_tip_lamports
-        return int(base * (self.scfg.urgent_tip_multiplier if urgent else 1.0))
+        total = int(base * (self.scfg.urgent_tip_multiplier if urgent else 1.0))
+        if (not urgent) and notional_lamports > 0 and self.scfg.max_tip_bps_of_order > 0:
+            total = min(total, max(1_000, notional_lamports * int(self.scfg.max_tip_bps_of_order) // 10_000))
+        return max(0, total)
+
+    def _build_tip_instructions(self, tip_lamports: int) -> List[Instruction]:
+        """Build sender-compatible tip transfer(s) so Jito and Helius Sender both accept the single signed tx."""
+        if tip_lamports <= 0:
+            return []
+        need_jito = self.broadcaster.needs_jito_tip
+        need_helius = self.broadcaster.needs_helius_tip
+        jito_pool = self.scfg.tip_accounts or DEFAULT_JITO_TIP_ACCOUNTS
+        helius_pool = getattr(self.scfg, "helius_tip_accounts", None) or DEFAULT_HELIUS_TIP_ACCOUNTS
+        if need_jito and need_helius:
+            jito_amt = max(1, tip_lamports // 2)
+            helius_amt = max(1, tip_lamports - jito_amt)
+            return [
+                tip_ix(self.wallet, random.choice(jito_pool), jito_amt),
+                tip_ix(self.wallet, random.choice(helius_pool), helius_amt),
+            ]
+        if need_helius:
+            return [tip_ix(self.wallet, random.choice(helius_pool), tip_lamports)]
+        return [tip_ix(self.wallet, random.choice(jito_pool), tip_lamports)]
 
     async def buy(
         self,
@@ -310,7 +362,7 @@ class PumpOrderExecutor:
             ixs.append(build_buy_exact_quote_in_v3_ix(self.wallet, mint_pk, tp, spend_lamports, min_tokens_out_raw))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "BUY", "CURVE", error=str(exc))
-        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False))
+        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False, spend_lamports))
 
     async def sell_curve(
         self,
@@ -330,7 +382,7 @@ class PumpOrderExecutor:
                 ixs.append(build_close_token_account_ix(associated_token_address(self.wallet, mint_pk, tp), self.wallet, self.wallet, tp))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "SELL", "CURVE", error=str(exc))
-        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent))
+        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports))
 
     async def sell_amm(
         self,
@@ -354,14 +406,15 @@ class PumpOrderExecutor:
                 ixs.append(build_close_token_account_ix(wsol_ata, self.wallet, self.wallet, TOKEN_PROGRAM))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "SELL", "AMM", error=str(exc))
-        return await self._execute(ixs, "SELL", "AMM", mint, self._tip_lamports("SELL", urgent))
+        return await self._execute(ixs, "SELL", "AMM", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports))
 
     async def _execute(self, ixs: List[Instruction], side: str, venue: str, mint: str, tip_lamports: int) -> OrderResult:
         t0 = time.monotonic()
+        pre_balance_lamports = self.balance_lamports
         try:
             bh, last_valid_height = await self.blockhash.get()
             if tip_lamports > 0:
-                ixs = ixs + [tip_ix(self.wallet, random.choice(self.scfg.tip_accounts), tip_lamports)]
+                ixs = ixs + self._build_tip_instructions(tip_lamports)
             _tx, raw, sig = sign_transaction(self.kp, ixs, bh)
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", side, venue, error=f"{type(exc).__name__}: {exc}")
@@ -379,27 +432,36 @@ class PumpOrderExecutor:
         last_rebroadcast = time.monotonic()
         poll = self.scfg.confirm_poll_ms / 1000.0
         status: Optional[Dict[str, Any]] = None
-        while time.monotonic() < deadline:
-            await asyncio.sleep(poll)
-            try:
-                status = (await self.rpc.get_signature_statuses([sig]))[0]
-            except RpcError:
-                status = None
-            if status is not None:
-                if status.get("err") is not None:
-                    break
-                if status.get("confirmationStatus") in ("confirmed", "finalized"):
-                    break
-            now = time.monotonic()
-            if (now - last_rebroadcast) * 1000 >= self.scfg.rebroadcast_interval_ms:
-                last_rebroadcast = now
-                asyncio.create_task(self.broadcaster.broadcast(tx_b64))
+        rebroadcast_tasks: Set[asyncio.Task] = set()
+        try:
+            while time.monotonic() < deadline:
+                await asyncio.sleep(poll)
                 try:
-                    if await self.rpc.get_block_height() > last_valid_height:
-                        status = None
-                        break
+                    status = (await self.rpc.get_signature_statuses([sig]))[0]
                 except RpcError:
-                    pass
+                    status = None
+                if status is not None:
+                    if status.get("err") is not None:
+                        break
+                    if status.get("confirmationStatus") in ("confirmed", "finalized"):
+                        break
+                now = time.monotonic()
+                if (now - last_rebroadcast) * 1000 >= self.scfg.rebroadcast_interval_ms:
+                    last_rebroadcast = now
+                    rb_task = asyncio.create_task(self.broadcaster.broadcast(tx_b64))
+                    rebroadcast_tasks.add(rb_task)
+                    rb_task.add_done_callback(rebroadcast_tasks.discard)
+                    try:
+                        if await self.rpc.get_block_height() > last_valid_height:
+                            status = None
+                            break
+                    except RpcError:
+                        pass
+        finally:
+            for rb in list(rebroadcast_tasks):
+                rb.cancel()
+            if rebroadcast_tasks:
+                await asyncio.gather(*rebroadcast_tasks, return_exceptions=True)
 
         latency = (time.monotonic() - t0) * 1000
         if status is None:
@@ -417,8 +479,23 @@ class PumpOrderExecutor:
                 break
             await asyncio.sleep(0.4)
         if not tx_json:
-            # Confirmed but tx body not yet indexed: caller reconciles via token balance.
-            return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(status.get("slot") or 0), error="tx_body_unavailable", senders_accepted=accepted, latency_ms=latency)
+            # Confirmed on-chain, but archive `getTransaction` lagged: reconcile exact native SOL delta from wallet balance!
+            fallback_lam_delta = 0
+            post_bal = await self.refresh_balance()
+            if pre_balance_lamports is not None and post_bal is not None:
+                fallback_lam_delta = int(post_bal - pre_balance_lamports)
+            return OrderResult(
+                True,
+                "CONFIRMED",
+                side,
+                venue,
+                sig=sig,
+                slot=int(status.get("slot") or 0),
+                lamports_delta=fallback_lam_delta,
+                error="tx_body_unavailable",
+                senders_accepted=accepted,
+                latency_ms=latency,
+            )
         lam, tok, price, err = parse_fill_from_transaction(tx_json, self.wallet_str, mint)
         if err is not None:
             return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), error=err, senders_accepted=accepted, latency_ms=latency)

@@ -15,6 +15,49 @@ import httpx
 
 RpcTransport = Callable[[str, Dict[str, Any]], Awaitable[Dict[str, Any]]]
 
+# Transient / node-local JSON-RPC error codes & substrings that MUST fail over to the next endpoint.
+_FAILOVER_RPC_CODES = frozenset({-32005, -32429, -32603, -32004, -32001, -32007, -32008, -32009, -32015, -32016, 429, 502, 503, 504})
+_FAILOVER_MSG_HINTS = (
+    "rate limit",
+    "too many requests",
+    "node is behind",
+    "node is unhealthy",
+    "unhealthy",
+    "timed out",
+    "timeout",
+    "internal error",
+    "service unavailable",
+    "temporarily unavailable",
+    "try again",
+    "blockhash not found",
+    "slot was skipped",
+    "method not found",
+    "not supported",
+    "disabled on this",
+    "403",
+    "429",
+)
+
+
+def _is_failover_rpc_error(method: str, err: Any) -> bool:
+    """Return True when a JSON-RPC error reflects node health, quota, or replica lag rather than invalid tx/account logic."""
+    code: Optional[int] = None
+    msg: str
+    if isinstance(err, dict):
+        raw_code = err.get("code")
+        if isinstance(raw_code, int):
+            code = raw_code
+        msg = str(err.get("message") or err)
+    else:
+        msg = str(err)
+    low = msg.lower()
+    # Missing token account on getTokenAccountBalance is a normal deterministic state ("could not find account").
+    if method == "getTokenAccountBalance" and ("could not find account" in low or "invalid param" in low):
+        return False
+    if code in _FAILOVER_RPC_CODES:
+        return True
+    return any(h in low for h in _FAILOVER_MSG_HINTS)
+
 
 class RpcError(RuntimeError):
     pass
@@ -80,6 +123,11 @@ class MultiRpcClient:
         pool = healthy or eps
         return sorted(pool, key=lambda e: (e.consecutive_failures, e.ewma_latency_ms))
 
+    def _record_failure(self, ep: RpcEndpoint) -> None:
+        ep.consecutive_failures += 1
+        if ep.consecutive_failures >= 2:
+            ep.disabled_until = time.monotonic() + min(30.0, 2.0 * ep.consecutive_failures)
+
     async def call(self, method: str, params: List[Any], role: str = "read") -> Any:
         last_err: str = "no endpoints"
         for ep in self._ranked(role):
@@ -89,18 +137,24 @@ class MultiRpcClient:
             try:
                 res = await self._post(ep, payload)
             except Exception as exc:  # noqa: BLE001
-                ep.consecutive_failures += 1
-                if ep.consecutive_failures >= 3:
-                    ep.disabled_until = time.monotonic() + min(30.0, 2.0 * ep.consecutive_failures)
+                self._record_failure(ep)
                 last_err = f"{ep.name}: {type(exc).__name__}"
                 continue
+
+            if "error" in res and res["error"]:
+                err = res["error"]
+                err_msg = err.get("message", err) if isinstance(err, dict) else err
+                if _is_failover_rpc_error(method, err):
+                    self._record_failure(ep)
+                    last_err = f"{ep.name}: {err_msg}"
+                    continue
+                # Deterministic application error (bad params / invalid account): do not reset failure count or latency,
+                # and do not retry across all replicas needlessly.
+                raise RpcError(f"{ep.name}: {err_msg}")
+
             dt = (time.monotonic() - t0) * 1000.0
             ep.ewma_latency_ms = 0.8 * ep.ewma_latency_ms + 0.2 * dt
             ep.consecutive_failures = 0
-            if "error" in res and res["error"]:
-                err = res["error"]
-                # Deterministic RPC errors (bad params / tx errors) should not fail over endlessly.
-                raise RpcError(f"{ep.name}: {err.get('message', err) if isinstance(err, dict) else err}")
             return res.get("result")
         raise RpcError(f"all endpoints failed for {method}: {last_err}")
 

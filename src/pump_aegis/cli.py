@@ -55,7 +55,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 while True:
                     await asyncio.sleep(30.0)
                     engine.reload_config_if_changed()
-                    engine.sweep_dormant_pools(int(time.time()), run_graph_updates=True)
+                    await engine.sweep_dormant_pools_async(int(time.time()), run_graph_updates=True)
 
             asyncio.create_task(_consume())
             asyncio.create_task(_sweeper())

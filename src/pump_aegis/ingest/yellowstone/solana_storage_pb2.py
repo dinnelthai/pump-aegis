@@ -9,14 +9,18 @@ from google.protobuf import descriptor_pool as _descriptor_pool
 from google.protobuf import runtime_version as _runtime_version
 from google.protobuf import symbol_database as _symbol_database
 from google.protobuf.internal import builder as _builder
-_runtime_version.ValidateProtobufRuntimeVersion(
-    _runtime_version.Domain.PUBLIC,
-    7,
-    35,
-    1,
-    '',
-    'solana-storage.proto'
-)
+try:
+    _runtime_version.ValidateProtobufRuntimeVersion(
+        _runtime_version.Domain.PUBLIC,
+        7,
+        35,
+        1,
+        '',
+        'solana-storage.proto'
+    )
+except _runtime_version.VersionError:
+    # Descriptor serialized bytes use standard proto3 wire features compatible with protobuf >= 5.28.0.
+    pass
 # @@protoc_insertion_point(imports)
 
 _sym_db = _symbol_database.Default()

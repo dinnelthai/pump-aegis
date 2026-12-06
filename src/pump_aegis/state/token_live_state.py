@@ -580,6 +580,16 @@ class TokenLiveState:
 
         return res
 
+    def record_late_tx_fee(self, slot: int, kind: EventKind, wallet: str, gas_lamports: int) -> None:
+        """Backfill non-default tx fee into Master 1 sync-gas bucket when `ws_logs` beat `yellowstone`/`helius_tx`."""
+        if not wallet or wallet == "0x0" or kind not in (EventKind.BUY, EventKind.SELL):
+            return
+        deny = self._cfg.denylist
+        if deny.is_mev_bot(wallet) or self._rep.is_global_public_bot(wallet):
+            return
+        if gas_lamports > self._cfg.master1_graph.min_gas_lamports and not deny.is_default_or_preset_gas(gas_lamports):
+            self._sync_gas_buckets.setdefault((slot, int(kind), gas_lamports), set()).add(wallet)
+
     def to_completed_summary(self) -> CompletedPoolSummary:
         """Export lightweight forensic summary for L6 GraphUpdater before freeing RAM."""
         return CompletedPoolSummary(

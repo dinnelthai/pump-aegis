@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 import polars as pl
 
@@ -15,7 +18,7 @@ from pump_aegis.ingest.pumpfun_decoder import parquet_row_to_chain_event
 from pump_aegis.models import ChainEvent, EventKind
 
 
-def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
+def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optional[str] = None) -> FastAPI:
     app = FastAPI(
         title="Pump-Aegis v2.1 Signal Terminal & Auto-Bot API",
         version="2.1.0",
@@ -23,9 +26,31 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
     eng = engine or PumpAegisEngine()
     app.state.engine = eng
     app.state.replay_task = None
+    configured_token = api_token if api_token is not None else os.environ.get("PUMP_AEGIS_API_TOKEN", "").strip()
+    app.state.api_token = configured_token
 
     repo_root = Path(__file__).resolve().parents[2]
     web_html_path = repo_root / "web" / "index.html"
+
+    async def require_control_auth(request: Request) -> None:
+        """Guard mutating control endpoints against unauthorized callers and localhost cross-site CSRF."""
+        origin = (request.headers.get("origin") or "").strip()
+        host = (request.headers.get("host") or "").strip()
+        if origin and host:
+            parsed_netloc = urlparse(origin).netloc
+            if parsed_netloc and parsed_netloc.lower() != host.lower():
+                raise HTTPException(status_code=403, detail="cross-origin control request blocked")
+
+        expected = app.state.api_token
+        if not expected:
+            return
+        provided = (request.headers.get("x-aegis-token") or "").strip()
+        if not provided:
+            auth_hdr = (request.headers.get("authorization") or "").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                provided = auth_hdr[7:].strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=401, detail="missing or invalid X-Aegis-Token / Bearer token")
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
@@ -87,7 +112,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
             out["recent_risk_events"] = runner.store.recent_risk_events(30)
         return JSONResponse(out)
 
-    @app.post("/api/kill-switch")
+    @app.post("/api/kill-switch", dependencies=[Depends(require_control_auth)])
     async def kill_switch(on: bool = Query(default=True), reason: str = Query(default="api")) -> JSONResponse:
         risk = getattr(eng.trader, "risk", None)
         if risk is None:
@@ -95,14 +120,14 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
         risk.set_kill_switch(on, reason)
         return JSONResponse({"kill_switch": risk.kill_switch_active()})
 
-    @app.post("/api/flatten")
+    @app.post("/api/flatten", dependencies=[Depends(require_control_auth)])
     async def flatten() -> JSONResponse:
         if not hasattr(eng.trader, "flatten_all"):
             return JSONResponse({"error": "flatten only available in dryrun/canary/live"}, status_code=400)
         n = await eng.trader.flatten_all("API_FLATTEN")
         return JSONResponse({"flattened": n})
 
-    @app.post("/api/reload-config")
+    @app.post("/api/reload-config", dependencies=[Depends(require_control_auth)])
     async def reload_config() -> JSONResponse:
         changed = eng.reload_config_if_changed()
         return JSONResponse(
@@ -114,7 +139,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None) -> FastAPI:
             }
         )
 
-    @app.post("/api/replay-demo")
+    @app.post("/api/replay-demo", dependencies=[Depends(require_control_auth)])
     async def start_replay_demo(speed_ms: int = Query(default=2, ge=0, le=100)) -> JSONResponse:
         task = app.state.replay_task
         if task is not None and not task.done():

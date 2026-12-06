@@ -15,8 +15,9 @@ from pump_aegis.models import PositionRecord, SignalCard
 def format_telegram_signal_markdown(card: SignalCard) -> str:
     """Render concise institutional signal card for human traders (primary S2 + S3)."""
     badge_line = f"\n{card.mm_syndicate_badge}" if card.mm_syndicate_badge else ""
+    branch_safe = card.branch.replace("_", "-")
     return (
-        f"🟢 *Pump-Aegis v2.1 | {card.structure} ({card.branch})*{badge_line}\n"
+        f"🟢 *Pump-Aegis v2.1 | {card.structure} ({branch_safe})*{badge_line}\n"
         f"• *Mint*: `{card.mint}`\n"
         f"• *曲线进度*: `{card.curve_pct:.1f}%` (最高 `{card.peak_curve_pct:.1f}%`)\n"
         f"• *10s 脉冲*: `{card.u10s_buyers}` 独立真买家 | 净流入 `{card.net10s_sol:+.2f} SOL`\n"
@@ -41,6 +42,10 @@ class SignalPushHub:
         self._ws_clients: Set[Any] = set()
         self.tg_bot_token = tg_bot_token if tg_bot_token is not None else os.environ.get("TELEGRAM_BOT_TOKEN", "")
         self.tg_chat_id = tg_chat_id if tg_chat_id is not None else os.environ.get("TELEGRAM_CHAT_ID", "")
+
+    @property
+    def tg_enabled(self) -> bool:
+        return bool(self.tg_bot_token and self.tg_chat_id)
 
     def register_ws(self, ws: Any) -> None:
         self._ws_clients.add(ws)
@@ -85,10 +90,12 @@ class SignalPushHub:
     async def push_signal(self, card: SignalCard) -> None:
         payload = self.record_signal_sync(card)
         await self.broadcast(payload)
-        if "HUMAN" in card.target_channels and self.tg_bot_token and self.tg_chat_id:
+        if "HUMAN" in card.target_channels and self.tg_enabled:
             await self._send_telegram(format_telegram_signal_markdown(card))
 
     async def _send_telegram(self, markdown_text: str) -> bool:
+        if not self.tg_enabled:
+            return False
         url = f"https://api.telegram.org/bot{self.tg_bot_token}/sendMessage"
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
@@ -101,6 +108,19 @@ class SignalPushHub:
                         "disable_web_page_preview": True,
                     },
                 )
-                return resp.status_code == 200
+                if resp.status_code == 200:
+                    return True
+                # Fallback to plain text when raw status/error strings contain unmatched `_` / `*` / `[` entities!
+                if resp.status_code == 400:
+                    resp_plain = await client.post(
+                        url,
+                        json={
+                            "chat_id": self.tg_chat_id,
+                            "text": markdown_text,
+                            "disable_web_page_preview": True,
+                        },
+                    )
+                    return resp_plain.status_code == 200
+                return False
         except Exception:
             return False

@@ -3,13 +3,14 @@
 Supported source kinds (mix & match in config, all race concurrently with signature de-duplication):
 
 * ``ws_logs``      - standard Solana ``logsSubscribe`` (any RPC: Helius / Triton / QuickNode / Alchemy / public).
-                     No tx fee in payload -> gas defaults to 5000 lamports (Master1 sync-gas gate degrades).
-* ``helius_tx``    - Helius enhanced ``transactionSubscribe`` (full tx + meta.fee + logs).
+                     No tx fee in payload -> gas defaults to 5000 lamports unless enriched by a slower full-tx source.
+* ``helius_tx``    - Helius enhanced ``transactionSubscribe`` (full tx + meta.fee + token balance deltas + logs).
 * ``yellowstone``  - Yellowstone Dragon's Mouth gRPC (Triton / Helius LaserStream / QuickNode / Shyft ...),
-                     full tx meta incl. fee; lowest latency.
+                     full tx meta incl. fee & token balance deltas; lowest latency.
 
 Every source produces ``RawTxEnvelope``; ``MultiSourceStream`` merges, de-duplicates by signature, decodes the
-Anchor events once, drives the circuit-breaker heartbeat and reports data gaps (all sources down).
+Anchor events once, enriches late-arriving tx fee metadata when ``ws_logs`` wins the race, drives the
+circuit-breaker heartbeat and reports data gaps (all sources down).
 """
 
 from __future__ import annotations
@@ -20,17 +21,25 @@ from dataclasses import dataclass, field
 import json
 import logging
 import time
-from typing import AsyncIterator, Callable, Dict, List, Optional, Sequence
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
 
 import websockets
 
+from pump_aegis.chain.constants import bonding_curve_pda
 from pump_aegis.ingest.pumpfun_decoder import b58encode_32, decode_program_logs
 from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
-from pump_aegis.models import ChainEvent
+from pump_aegis.models import ChainEvent, EventKind
 
 log = logging.getLogger("pump_aegis.ingest")
 
 PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+
+
+@dataclass(slots=True)
+class TokenBalanceEntry:
+    mint: str
+    owner: str
+    raw_amount: int
 
 
 @dataclass(slots=True)
@@ -42,6 +51,8 @@ class RawTxEnvelope:
     source: str
     recv_mono: float
     block_time: int = 0
+    pre_token_balances: List[TokenBalanceEntry] = field(default_factory=list)
+    post_token_balances: List[TokenBalanceEntry] = field(default_factory=list)
 
 
 @dataclass
@@ -146,6 +157,20 @@ def parse_logs_notification(raw: str | bytes, source: str) -> Optional[RawTxEnve
     )
 
 
+def _parse_json_token_balances(items: Any) -> List[TokenBalanceEntry]:
+    out: List[TokenBalanceEntry] = []
+    for e in items or []:
+        mint = str(e.get("mint") or "")
+        owner = str(e.get("owner") or "")
+        amt_str = (e.get("uiTokenAmount") or {}).get("amount")
+        if mint and owner and amt_str is not None:
+            try:
+                out.append(TokenBalanceEntry(mint=mint, owner=owner, raw_amount=int(amt_str)))
+            except ValueError:
+                pass
+    return out
+
+
 class HeliusTransactionSource(BaseSource):
     kind = "helius_tx"
 
@@ -204,6 +229,8 @@ def parse_helius_tx_notification(raw: str | bytes, source: str) -> Optional[RawT
         source=source,
         recv_mono=time.monotonic(),
         block_time=int(tx.get("blockTime") or 0),
+        pre_token_balances=_parse_json_token_balances(meta.get("preTokenBalances")),
+        post_token_balances=_parse_json_token_balances(meta.get("postTokenBalances")),
     )
 
 
@@ -298,6 +325,21 @@ class YellowstoneGrpcSource(BaseSource):
             await channel.close()
 
 
+def _parse_proto_token_balances(items: Any) -> List[TokenBalanceEntry]:
+    out: List[TokenBalanceEntry] = []
+    for tb in items or []:
+        mint = str(getattr(tb, "mint", "") or "")
+        owner = str(getattr(tb, "owner", "") or "")
+        ui_amt = getattr(tb, "ui_token_amount", None)
+        amt_str = getattr(ui_amt, "amount", None) if ui_amt is not None else None
+        if mint and owner and amt_str:
+            try:
+                out.append(TokenBalanceEntry(mint=mint, owner=owner, raw_amount=int(amt_str)))
+            except ValueError:
+                pass
+    return out
+
+
 def parse_yellowstone_tx_update(tx_upd, source: str) -> Optional[RawTxEnvelope]:  # type: ignore[no-untyped-def]
     info = tx_upd.transaction
     meta = info.meta
@@ -311,7 +353,91 @@ def parse_yellowstone_tx_update(tx_upd, source: str) -> Optional[RawTxEnvelope]:
         fee_lamports=int(meta.fee),
         source=source,
         recv_mono=time.monotonic(),
+        pre_token_balances=_parse_proto_token_balances(getattr(meta, "pre_token_balances", None)),
+        post_token_balances=_parse_proto_token_balances(getattr(meta, "post_token_balances", None)),
     )
+
+
+def extract_stealth_spl_transfers(
+    env: RawTxEnvelope,
+    decoded_events: Sequence[ChainEvent],
+    block_time: int,
+    seq_start: int,
+    min_tokens_ui: float = 1_000_000.0,
+) -> List[ChainEvent]:
+    """Detect wallet-to-wallet SPL transfers (>= 1M UI tokens) inside full-meta envelopes (`helius_tx` / `yellowstone`)."""
+    if not env.pre_token_balances and not env.post_token_balances:
+        return []
+    pre_map: Dict[Tuple[str, str], int] = {}
+    post_map: Dict[Tuple[str, str], int] = {}
+    mints_seen: set[str] = set()
+    for b in env.pre_token_balances:
+        if b.mint.endswith("pump"):
+            pre_map[(b.mint, b.owner)] = pre_map.get((b.mint, b.owner), 0) + b.raw_amount
+            mints_seen.add(b.mint)
+    for b in env.post_token_balances:
+        if b.mint.endswith("pump"):
+            post_map[(b.mint, b.owner)] = post_map.get((b.mint, b.owner), 0) + b.raw_amount
+            mints_seen.add(b.mint)
+    if not mints_seen:
+        return []
+
+    # Account for tokens legitimately explained by decoded TradeEvent / CreateEvent / CompleteEvent in the same tx
+    traded_wallets_by_mint: Dict[str, set[str]] = {}
+    has_migration_or_mint: set[str] = set()
+    for ev in decoded_events:
+        if ev.kind in (EventKind.MINT, EventKind.TRANSFER_OR_MIGRATION):
+            has_migration_or_mint.add(ev.mint)
+        elif ev.kind in (EventKind.BUY, EventKind.SELL) and ev.trader_wallet:
+            traded_wallets_by_mint.setdefault(ev.mint, set()).add(ev.trader_wallet)
+
+    extra: List[ChainEvent] = []
+    seq = seq_start
+    gas = int(env.fee_lamports) if env.fee_lamports is not None else 5000
+    for mint in mints_seen:
+        if mint in has_migration_or_mint:
+            continue
+        try:
+            curve_owner = str(bonding_curve_pda(mint))
+        except Exception:  # noqa: BLE001
+            curve_owner = ""
+        traded = traded_wallets_by_mint.get(mint, set())
+        senders: List[Tuple[str, float]] = []
+        receivers: List[Tuple[str, float]] = []
+        owners = {o for (m, o) in pre_map.keys() | post_map.keys() if m == mint}
+        for owner in owners:
+            if not owner or owner == curve_owner or owner in traded:
+                continue
+            delta_ui = (post_map.get((mint, owner), 0) - pre_map.get((mint, owner), 0)) / 1_000_000.0
+            if delta_ui <= -min_tokens_ui:
+                senders.append((owner, -delta_ui))
+            elif delta_ui >= min_tokens_ui:
+                receivers.append((owner, delta_ui))
+        if senders and receivers:
+            primary_sender = max(senders, key=lambda x: x[1])[0]
+            for rcv, amt_ui in receivers:
+                if rcv == primary_sender:
+                    continue
+                seq += 1
+                extra.append(
+                    ChainEvent(
+                        mint=mint,
+                        kind=EventKind.TRANSFER_OR_MIGRATION,
+                        slot=env.slot,
+                        block_time=block_time,
+                        seq_order=seq,
+                        tx_sig=env.signature,
+                        token_amount_ui=amt_ui,
+                        raw_token_units=int(round(amt_ui * 1_000_000.0)),
+                        trader_wallet=primary_sender,
+                        caller=primary_sender,
+                        ori_sender=primary_sender,
+                        receiver=rcv,
+                        gas_lamports=gas,
+                        source=env.source,
+                    )
+                )
+    return extra
 
 
 def _b58_any(raw: bytes) -> str:
@@ -328,18 +454,25 @@ def _b58_any(raw: bytes) -> str:
 
 
 class _SigLru:
+    """Bounded signature deduplicator tracking whether full tx metadata (`fee_lamports`) has been observed."""
+
     def __init__(self, capacity: int) -> None:
         self.capacity = capacity
-        self._d: "OrderedDict[str, None]" = OrderedDict()
+        self._d: "OrderedDict[str, bool]" = OrderedDict()
 
-    def seen(self, sig: str) -> bool:
+    def check_or_record(self, sig: str, has_full_meta: bool) -> Tuple[bool, bool]:
+        """Return `(already_seen, newly_enriched_with_meta)`."""
         if sig in self._d:
+            had_meta = self._d[sig]
             self._d.move_to_end(sig)
-            return True
-        self._d[sig] = None
+            if has_full_meta and not had_meta:
+                self._d[sig] = True
+                return True, True
+            return True, False
+        self._d[sig] = has_full_meta
         if len(self._d) > self.capacity:
             self._d.popitem(last=False)
-        return False
+        return False, False
 
 
 @dataclass
@@ -360,6 +493,7 @@ class MultiSourceStream:
         queue_size: int = 50_000,
         stall_gap_sec: float = 2.0,
         on_gap: Optional[Callable[[GapRecord], None]] = None,
+        on_late_fee_events: Optional[Callable[[List[ChainEvent]], None]] = None,
     ) -> None:
         if not sources:
             raise ValueError("MultiSourceStream needs at least one source")
@@ -369,11 +503,13 @@ class MultiSourceStream:
         self._queue: "asyncio.Queue[RawTxEnvelope]" = asyncio.Queue(maxsize=queue_size)
         self.stall_gap_sec = stall_gap_sec
         self.on_gap = on_gap
+        self.on_late_fee_events = on_late_fee_events
         self.gaps: List[GapRecord] = []
         self._open_gap: Optional[GapRecord] = None
         self._last_any_msg = time.monotonic()
         self.decoded_events = 0
         self.duplicate_txs = 0
+        self.late_fee_enrichments = 0
         self._seq = 0
         self._tasks: List[asyncio.Task] = []
         self._stop = False
@@ -390,6 +526,7 @@ class MultiSourceStream:
             "sources": [vars(s.stats) for s in self.sources],
             "decoded_events": self.decoded_events,
             "duplicate_txs": self.duplicate_txs,
+            "late_fee_enrichments": self.late_fee_enrichments,
             "gaps": len(self.gaps),
             "in_gap": self._open_gap is not None,
             "queue_depth": self._queue.qsize(),
@@ -414,9 +551,33 @@ class MultiSourceStream:
         self._last_any_msg = now
         self.cb.record_heartbeat()
         self._check_gap(now)
-        if env.signature and self._dedup.seen(env.signature):
-            self.duplicate_txs += 1
-            return []
+        has_full_meta = (env.fee_lamports is not None) or bool(env.pre_token_balances or env.post_token_balances)
+        btime = env.block_time or int(time.time())
+
+        if env.signature:
+            seen, newly_enriched = self._dedup.check_or_record(env.signature, has_full_meta)
+            if seen:
+                self.duplicate_txs += 1
+                if newly_enriched:
+                    self.late_fee_enrichments += 1
+                    decoded_late = decode_program_logs(
+                        env.logs,
+                        slot=env.slot,
+                        tx_sig=env.signature,
+                        gas_lamports=env.fee_lamports,
+                        fallback_block_time=btime,
+                        seq_start=self._seq,
+                        source=env.source,
+                    )
+                    if env.fee_lamports is not None and self.on_late_fee_events is not None and decoded_late:
+                        self.on_late_fee_events(decoded_late)
+                    extra_spl = extract_stealth_spl_transfers(env, decoded_late, btime, self._seq + len(env.logs))
+                    if extra_spl:
+                        self._seq += len(env.logs) + len(extra_spl) + 1
+                        self.decoded_events += len(extra_spl)
+                        return extra_spl
+                return []
+
         for s in self.sources:
             if s.name == env.source:
                 s.stats.first_arrivals += 1
@@ -426,11 +587,14 @@ class MultiSourceStream:
             slot=env.slot,
             tx_sig=env.signature,
             gas_lamports=env.fee_lamports,
-            fallback_block_time=env.block_time or int(time.time()),
+            fallback_block_time=btime,
             seq_start=self._seq,
             source=env.source,
         )
-        self._seq += len(env.logs) + 1
+        extra_spl = extract_stealth_spl_transfers(env, events, btime, self._seq + len(env.logs))
+        if extra_spl:
+            events.extend(extra_spl)
+        self._seq += len(env.logs) + len(extra_spl) + 1
         self.decoded_events += len(events)
         return events
 

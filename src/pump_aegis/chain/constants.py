@@ -43,6 +43,20 @@ DEFAULT_JITO_TIP_ACCOUNTS: Tuple[str, ...] = (
     "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT",
 )
 
+# Official Helius Sender mainnet tip accounts (required when `kind = "helius_sender"` is enabled).
+DEFAULT_HELIUS_TIP_ACCOUNTS: Tuple[str, ...] = (
+    "4ACfpUFoaSD9bfPdeu6DBt89gB6ENTeHBXCAi87NhDEE",
+    "D2L6yPZ2FmmmTKPgzaMKdhu6EWZcTpLy1Vhx8uvZe7NZ",
+    "9bnz4RShgq1hAnLnZbP8kbgBg1kEmcJBYQq3gQbmnSta",
+    "5VY91ws6B2hMmBFRsXkoAAdsPHBJwRfBht4DXox3xkwn",
+    "2nyhqdwKcJZR2vcqCyrYsaPVdAnFoJjiksCXJ7hfEYgD",
+    "2q5pghRs6arqVjRvT5gfgWfWcHWmw1ZuCzphgd5KfWGJ",
+    "wyvPkWjVZz1M8fHQnMMCDTQDbkManefNNhweYk5WkcF",
+    "3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT",
+    "4vieeGHPYPG2MmyPRcYjdiDmmhN3ww7hsFNap8pVN3Ey",
+    "4TQLFNWK8AovT1gFvda5jfw2oJeRMKEmw7aH6MGBJ3or",
+)
+
 SOL_QUOTE_MINT_STRS = frozenset({"", DEFAULT_PUBKEY_STR, str(WSOL_MINT)})
 
 # Anchor discriminators (sha256("global:<ix>")[:8]); asserted against config/idl/*.json in tests.
@@ -58,7 +72,7 @@ def pk(addr: str | Pubkey) -> Pubkey:
     return addr if isinstance(addr, Pubkey) else Pubkey.from_string(addr)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def _pda(seeds: Tuple[bytes, ...], program: Pubkey) -> Pubkey:
     return Pubkey.find_program_address(list(seeds), program)[0]
 

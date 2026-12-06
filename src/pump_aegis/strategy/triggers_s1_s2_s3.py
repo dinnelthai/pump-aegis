@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import List, Set, Tuple
+from collections import OrderedDict
+from typing import List, Tuple
 
 from pump_aegis.config import StrategyConfig
 from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
@@ -19,11 +20,13 @@ class SpecialStructureEvaluator:
         cfg: StrategyConfig,
         circuit_breaker: StreamCircuitBreaker | None = None,
         telemetry: GateTelemetry | None = None,
+        max_tracked_mints: int = 100_000,
     ) -> None:
         self.cfg = cfg
         self.circuit_breaker = circuit_breaker
         self.telemetry = telemetry or GateTelemetry()
-        self._bot_entered_mints: Set[str] = set()
+        self.max_tracked_mints = max(1_000, int(max_tracked_mints))
+        self._bot_entered_mints: "OrderedDict[str, None]" = OrderedDict()
         self._signal_seq: int = 0
 
     def has_bot_entered(self, mint: str) -> bool:
@@ -33,7 +36,10 @@ class SpecialStructureEvaluator:
         """Atomically claim lifetime Auto-Bot entry quota for `state.mint` (Acceptance Redline #4)."""
         if state.mint in self._bot_entered_mints or state.entry_count >= self.cfg.runtime.max_entries_per_mint:
             return False
-        self._bot_entered_mints.add(state.mint)
+        self._bot_entered_mints[state.mint] = None
+        self._bot_entered_mints.move_to_end(state.mint)
+        while len(self._bot_entered_mints) > self.max_tracked_mints:
+            self._bot_entered_mints.popitem(last=False)
         state.entry_count += 1
         state.entry_triggered = True
         return True
@@ -66,11 +72,12 @@ class SpecialStructureEvaluator:
         if (
             s1.enabled
             and "S1" not in state.triggered_structures
-            and state.valid_swap_count >= max(3, min(s1.min_valid_swaps, 3))
+            and state.valid_swap_count >= s1.min_valid_swaps
             and s1.curve_pct_min <= cp <= s1.curve_pct_max
             and (not s1.require_above_vwap or price >= vwap)
         ):
-            verdict_s1 = evaluate_lethal_gates(state, self.cfg, s1.min_buyer_dispersion, self.telemetry)
+            telem_s1 = None if state.triggered_structures else self.telemetry
+            verdict_s1 = evaluate_lethal_gates(state, self.cfg, s1.min_buyer_dispersion, telem_s1)
             if verdict_s1.passed:
                 pulse_ok = (state.u10s_buyers >= s1.min_u10s_buyers) and (state.net10s_sol >= s1.min_net10s_sol)
                 branch_a = (
@@ -112,7 +119,8 @@ class SpecialStructureEvaluator:
             and not (state.has_genesis_mint and elapsed > s2.zombie_max_elapsed_sec and cp < s2.zombie_min_curve_pct)
             and (not s2.require_above_vwap or price >= vwap)
         ):
-            verdict_s2 = evaluate_lethal_gates(state, self.cfg, s2.min_buyer_dispersion, self.telemetry)
+            telem_s2 = None if state.triggered_structures else self.telemetry
+            verdict_s2 = evaluate_lethal_gates(state, self.cfg, s2.min_buyer_dispersion, telem_s2)
             if verdict_s2.passed:
                 if (
                     state.s01_unexited_pct <= s2.max_s01_unexited_pct
@@ -145,7 +153,8 @@ class SpecialStructureEvaluator:
             and not (state.has_genesis_mint and elapsed > s3.max_elapsed_sec)
             and (not s3.require_above_vwap or price >= vwap)
         ):
-            verdict_s3 = evaluate_lethal_gates(state, self.cfg, s3.min_buyer_dispersion, self.telemetry)
+            telem_s3 = None if state.triggered_structures else self.telemetry
+            verdict_s3 = evaluate_lethal_gates(state, self.cfg, s3.min_buyer_dispersion, telem_s3)
             if verdict_s3.passed:
                 if (
                     state.u10s_buyers >= s3.min_u10s_buyers

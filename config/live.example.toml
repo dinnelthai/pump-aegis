@@ -2,6 +2,7 @@
 # Pump-Aegis Live Bot Configuration (copy to config/live.toml and edit; live.toml is gitignored)
 # Secrets: reference env vars as ${VAR}; put them in .env (gitignored). Never commit keys.
 # Endpoints whose ${VAR} is empty are skipped automatically, so you can keep all providers listed.
+# For HTTP control endpoints (/api/flatten, /api/kill-switch), set PUMP_AEGIS_API_TOKEN in .env.
 # ==============================================================================
 
 [mode]
@@ -22,7 +23,7 @@ sqlite_path = "runtime_data/pump_aegis.db"
 
 # ------------------------------------------------------------------------------
 # HTTP JSON-RPC endpoints (reads: blockhash/accounts/status; send=true also broadcasts txs)
-# Ranked automatically by health + latency with failover.
+# Ranked automatically by health + latency with failover on transient/rate-limit RPC errors.
 # ------------------------------------------------------------------------------
 [[rpc_endpoints]]
 name = "zan"
@@ -56,7 +57,8 @@ send = false
 enabled = false
 
 # ------------------------------------------------------------------------------
-# Real-time stream sources (all enabled sources race; first arrival wins, dedup by signature)
+# Real-time stream sources (all enabled sources race; first arrival wins, dedup by signature;
+# slower yellowstone/helius_tx envelopes automatically backfill tx fee & stealth SPL transfers)
 # kind: ws_logs (any RPC websocket) | helius_tx (Helius transactionSubscribe) | yellowstone (gRPC)
 # ------------------------------------------------------------------------------
 [[stream_sources]]
@@ -99,7 +101,7 @@ block_entries_after_gap = true
 
 # ------------------------------------------------------------------------------
 # Transaction senders (the SAME signed tx is broadcast to all -> no double fills)
-# kind: jito | helius_sender | rpc | custom   (jito/helius_sender add a tip transfer)
+# kind: jito | helius_sender | rpc | custom   (jito & helius_sender each receive their own tip account)
 # ------------------------------------------------------------------------------
 [[senders]]
 name = "jito-ny"
@@ -123,10 +125,14 @@ kind = "helius_sender"
 url = "${HELIUS_SENDER_URL}"
 
 [sender]
-# tip_accounts = [...]   # defaults to the 8 public Jito tip accounts
-buy_tip_lamports = 1_000_000
-sell_tip_lamports = 1_000_000
+# tip_accounts = [...]          # defaults to the 8 public Jito tip accounts
+# helius_tip_accounts = [...]   # defaults to the 10 official Helius Sender tip accounts
+# Calibrated for 0.10-0.15 SOL canary sizing (250k lamports = 0.00025 SOL/leg; raise to 500_000 in 0.25-0.50 SOL live)
+buy_tip_lamports = 250_000
+sell_tip_lamports = 250_000
 urgent_tip_multiplier = 2.0
+# Non-urgent tip cap in bps of order notional (150 bps = 1.5% max per leg; urgent SL/emergency uncapped)
+max_tip_bps_of_order = 150
 rebroadcast_interval_ms = 400
 confirm_timeout_sec = 30.0
 confirm_poll_ms = 400
@@ -142,12 +148,15 @@ default_total_fee_bps = 125
 reject_cashback_coins = true
 reject_mayhem_coins = false
 unwrap_wsol_after_amm_sell = true
+allow_gpa_pool_fallback = false
 moonbag_poll_sec = 2.0
 max_sell_attempts = 6
 wallet_balance_refresh_sec = 10.0
 
 # ------------------------------------------------------------------------------
-# Risk (all hot-reload on restart; kill switch = create the file or POST /api/kill-switch)
+# Risk & Calibrated Position Sizing:
+#   - Break-even floor (250k tip): >= 0.02 SOL; Canary sweet spot: 0.08 - 0.15 SOL
+#   - Live sweet spot (500k tip):  0.25 - 0.45 SOL (above 0.80 SOL, curve self-impact erodes EV)
 # ------------------------------------------------------------------------------
 [risk]
 order_sol = 0.1

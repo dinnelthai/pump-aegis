@@ -93,6 +93,7 @@ class LiveBotRunner:
                 dedup_capacity=scfg.dedup_capacity,
                 stall_gap_sec=scfg.stall_gap_sec,
                 on_gap=lambda _g: self._on_gap(),
+                on_late_fee_events=self.engine.ingest_late_fee_events,
             )
         return self.engine
 
@@ -136,7 +137,7 @@ class LiveBotRunner:
             await asyncio.sleep(30.0)
             try:
                 self.engine.reload_config_if_changed()
-                self.engine.sweep_dormant_pools(int(time.time()), run_graph_updates=True)
+                await self.engine.sweep_dormant_pools_async(int(time.time()), run_graph_updates=True)
             except Exception:  # noqa: BLE001
                 log.exception("sweeper failed")
 
