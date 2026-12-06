@@ -153,6 +153,8 @@ class PumpAegisEngine:
                     detail=verdict.detail,
                     curve_pct=state.curve_pct,
                     slot=ev.slot,
+                    token_symbol=state.token_symbol,
+                    token_name=state.token_name,
                 )
                 self._pending_ws_gate_blocks.append(gate_payload)
                 if len(self._pending_ws_gate_blocks) > 64:

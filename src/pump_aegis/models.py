@@ -76,6 +76,8 @@ class ChainEvent:
     is_mayhem: bool = False
     ix_name: str = ""
     source: str = ""
+    token_name: str = ""
+    token_symbol: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +127,8 @@ class SignalCard:
     mm_syndicate_badge: Optional[str]
     target_channels: Tuple[str, ...]
     swap_idx: int = 0
+    token_name: str = ""
+    token_symbol: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -199,6 +203,8 @@ class PositionRecord:
     buy_sig: str = ""
     exit_sigs: List[str] = field(default_factory=list)
     last_error: str = ""
+    token_name: str = ""
+    token_symbol: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)

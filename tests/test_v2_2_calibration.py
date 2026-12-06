@@ -381,3 +381,91 @@ def test_moonbag_peak_watermark_persisted_across_restart(tmp_path: Path) -> None
     assert restored_rows[0].outer_open_price == 0.06
     assert abs(restored_rows[0].outer_peak_price - 1.20) < 1e-9
 
+
+
+def test_v2_2_ui_backend_name_symbol_close_and_attribution(tmp_path: Path) -> None:
+    """Verify CreateEvent token_name/symbol passthrough, single-mint close API, branch attribution API, and OMEGA UI."""
+    import base64
+    import struct
+    from fastapi.testclient import TestClient
+
+    from pump_aegis.engine import PumpAegisEngine
+    from pump_aegis.ingest.pumpfun_decoder import ANCHOR_DISC_CREATE_EVENT, b58decode, decode_pumpfun_anchor_log_data
+    from pump_aegis.server import create_signal_app
+    from pump_aegis.signal_push.ws_notifier import format_telegram_signal_markdown
+
+    def _borsh_str(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return struct.pack("<I", len(b)) + b
+
+    mint_b = b58decode(MINT)
+    user_b = b58decode(str(WALLET.pubkey()))
+    raw = (
+        ANCHOR_DISC_CREATE_EVENT
+        + _borsh_str("HyperCore AI")
+        + _borsh_str("HYPER")
+        + _borsh_str("https://arweave.net/hyper")
+        + mint_b
+        + user_b  # bonding_curve
+        + user_b  # user
+        + user_b  # creator
+        + struct.pack("<q4Q", 1_700_000_000, 1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000, 1_000_000_000_000_000)
+    )
+    ev = decode_pumpfun_anchor_log_data(base64.b64encode(raw).decode("ascii"), slot=100, block_time=1_700_000_000)
+    assert ev is not None
+    assert ev.token_name == "HyperCore AI"
+    assert ev.token_symbol == "HYPER"
+
+    eng = PumpAegisEngine()
+    eng.process_event_sync(ev)
+    st = eng.active_pools[MINT]
+    assert st.token_name == "HyperCore AI"
+    assert st.token_symbol == "HYPER"
+
+    # Build a signal card with symbol & verify Telegram markdown + shadow position passthrough
+    card = _card(MINT, 0.04)
+    card.token_name = st.token_name
+    card.token_symbol = st.token_symbol
+    card.branch = "S2_B_VWAP_CONSOLIDATION"
+    md = format_telegram_signal_markdown(card)
+    assert "$HYPER" in md
+
+    pos = eng.shadow_trader.on_bot_signal(card, st)
+    assert pos is not None
+    assert pos.token_symbol == "HYPER"
+    assert pos.token_name == "HyperCore AI"
+    # Confirm fill so position is HOLDING_INNER in active_positions
+    st.last_price_sol_per_m = 0.05
+    st.curve_pct = 62.5
+    eng.shadow_trader.exit_machine.confirm_buy_fill(pos, 101, 1_700_000_002, 0.04)
+    eng.shadow_trader._pending_buys.pop(MINT, None)
+    eng.shadow_trader.active_positions[MINT] = pos
+
+    app = create_signal_app(engine=eng, api_token="secret123")
+    client = TestClient(app)
+
+    # 1. OMEGA UI served on /
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "AEGIS OMEGA" in home.text
+    assert "/api/attribution" in home.text
+
+    # 2. /api/positions enriches active position with live curve, unrealized PnL, and symbol
+    p_resp = client.get("/api/positions").json()
+    assert len(p_resp["active"]) == 1
+    assert p_resp["active"][0]["token_symbol"] == "HYPER"
+    assert p_resp["active"][0]["live_curve_pct"] == 62.5
+    assert p_resp["active"][0]["unrealized_pnl_pct"] == 25.0
+
+    # 3. Single-mint close requires X-Aegis-Token and settles position
+    unauth = client.post(f"/api/positions/{MINT}/close")
+    assert unauth.status_code == 401
+    closed_resp = client.post(f"/api/positions/{MINT}/close", headers={"X-Aegis-Token": "secret123"})
+    assert closed_resp.status_code == 200
+    assert closed_resp.json()["closed"] is True
+
+    # 4. /api/attribution aggregates the closed S2_B_VWAP_CONSOLIDATION trade
+    attr_resp = client.get("/api/attribution").json()
+    assert len(attr_resp["branches"]) == 1
+    assert attr_resp["branches"][0]["branch"] == "S2_B_VWAP_CONSOLIDATION"
+    assert attr_resp["branches"][0]["trades"] == 1

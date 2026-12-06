@@ -87,17 +87,92 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
             }
         )
 
+    def _enrich_position(p: Any) -> Dict[str, Any]:
+        d = p.to_dict()
+        st = eng.active_pools.get(p.mint)
+        if st is not None:
+            d["live_curve_pct"] = round(st.curve_pct, 2)
+            d["live_price_sol_per_m"] = st.last_price_sol_per_m
+            d["outer_last_price_sol_per_m"] = st.outer_last_price_sol_per_m
+            d["s01_first_sell_fired"] = st.s01_first_sell_fired
+            if not d.get("token_symbol") and st.token_symbol:
+                d["token_symbol"] = st.token_symbol
+            if not d.get("token_name") and st.token_name:
+                d["token_name"] = st.token_name
+            ref_p = st.outer_last_price_sol_per_m if (st.is_outer_pool and st.outer_last_price_sol_per_m > 0) else st.last_price_sol_per_m
+            entry_p = p.fill_price_sol_per_m or p.signal_price_sol_per_m
+            if ref_p > 0 and entry_p > 0:
+                d["unrealized_pnl_pct"] = round(((ref_p / entry_p) - 1.0) * 100.0, 2)
+        return d
+
+    def _compute_attribution() -> list[Dict[str, Any]]:
+        trader = eng.trader
+        buckets: Dict[str, list[Any]] = {}
+        for p in getattr(trader, "closed_positions", []):
+            key = p.branch or p.structure or "UNKNOWN"
+            buckets.setdefault(key, []).append(p)
+        rows: list[Dict[str, Any]] = []
+        for branch, items in buckets.items():
+            n = len(items)
+            wins = [p for p in items if p.realized_pnl_pct > 0]
+            gross_win = sum(max(0.0, p.realized_net_sol) for p in items)
+            gross_loss = sum(abs(min(0.0, p.realized_net_sol)) for p in items)
+            pf = round(gross_win / gross_loss, 2) if gross_loss > 1e-12 else (99.0 if gross_win > 0 else 0.0)
+            rows.append(
+                {
+                    "branch": branch,
+                    "structure": items[0].structure,
+                    "trades": n,
+                    "win_rate_pct": round((len(wins) / n) * 100.0, 2) if n else 0.0,
+                    "mean_ev_pct": round(sum(p.realized_pnl_pct for p in items) / n, 2) if n else 0.0,
+                    "profit_factor": pf,
+                    "total_net_sol": round(sum(p.realized_net_sol for p in items), 6),
+                }
+            )
+        rows.sort(key=lambda r: (r["total_net_sol"], r["trades"]), reverse=True)
+        return rows
+
     @app.get("/api/positions")
     async def get_positions(limit: int = Query(default=50, ge=1, le=200)) -> JSONResponse:
-        active = [p.to_dict() for p in eng.shadow_trader.active_positions.values()]
-        closed = [p.to_dict() for p in reversed(eng.shadow_trader.closed_positions[-limit:])]
+        trader = eng.trader
+        active = [_enrich_position(p) for p in trader.active_positions.values()]
+        closed = [p.to_dict() for p in reversed(trader.closed_positions[-limit:])]
         return JSONResponse(
             {
-                "summary": eng.shadow_trader.summary(),
+                "mode": eng.trading_mode,
+                "summary": trader.summary(),
                 "active": active,
                 "closed": closed,
             }
         )
+
+    @app.get("/api/attribution")
+    async def get_attribution() -> JSONResponse:
+        return JSONResponse(
+            {
+                "mode": eng.trading_mode,
+                "branches": _compute_attribution(),
+            }
+        )
+
+    @app.post("/api/positions/{mint}/close", dependencies=[Depends(require_control_auth)])
+    async def close_single_position(mint: str) -> JSONResponse:
+        trader = eng.trader
+        if hasattr(trader, "close_position"):
+            ok = await trader.close_position(mint, "API_SINGLE_CLOSE")
+            if not ok:
+                raise HTTPException(status_code=404, detail=f"active position not found for {mint}")
+            return JSONResponse({"closed": True, "mint": mint, "mode": eng.trading_mode})
+        # Shadow mode fallback
+        st = eng.active_pools.get(mint)
+        if mint not in eng.shadow_trader.active_positions:
+            raise HTTPException(status_code=404, detail=f"active shadow position not found for {mint}")
+        if st is None:
+            raise HTTPException(status_code=409, detail=f"no live pool state available to settle {mint}")
+        closed = eng.shadow_trader.force_settle_dormant_pool(st)
+        if closed is not None:
+            await eng.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": closed.to_dict()})
+        return JSONResponse({"closed": closed is not None, "mint": mint, "mode": "shadow"})
 
     @app.get("/api/live")
     async def get_live() -> JSONResponse:
@@ -209,6 +284,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
         await ws.accept()
         eng.signal_hub.register_ws(ws)
         try:
+            trader = eng.trader
             await ws.send_json(
                 {
                     "type": "INIT",
@@ -216,9 +292,11 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
                         "status": eng.telemetry_snapshot(),
                         "signals": list(eng.signal_hub.signals_history)[:40],
                         "gates": list(eng.signal_hub.gate_blocks_history)[:40],
+                        "active_positions": [_enrich_position(p) for p in trader.active_positions.values()],
                         "positions": [
-                            p.to_dict() for p in reversed(eng.shadow_trader.closed_positions[-30:])
+                            p.to_dict() for p in reversed(trader.closed_positions[-30:])
                         ],
+                        "attribution": _compute_attribution(),
                     },
                 }
             )

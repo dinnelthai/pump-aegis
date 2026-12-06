@@ -17,15 +17,16 @@ def format_telegram_signal_markdown(card: SignalCard) -> str:
     """Render concise institutional signal card for human traders (`S2 + S1_B` entries + `92%-96%` graduation watch)."""
     badge_line = f"\n{card.mm_syndicate_badge}" if card.mm_syndicate_badge else ""
     branch_safe = card.branch.replace("_", "-")
+    token_label = f" · *${card.token_symbol}*" if card.token_symbol else ""
     if card.structure == "GRAD_WATCH":
         if card.branch == "GRAD_94_DANGER_EXIT_100":
-            head = "🔴 *Pump-Aegis v2.2 | 92%-96% 毕业危险抢跑预警*"
+            head = f"🔴 *Pump-Aegis v2.2 | 92%-96% 毕业危险抢跑预警*{token_label}"
             action = "已持仓建议 *100% 抢跑清仓*，严禁高位裸追或格局外盘"
         elif card.branch == "GRAD_94_HEALTHY_60_40":
-            head = "🟣 *Pump-Aegis v2.2 | 92%-96% 毕业白名单观察卡 (抽六留四)*"
+            head = f"🟣 *Pump-Aegis v2.2 | 92%-96% 毕业白名单观察卡 (抽六留四)*{token_label}"
             action = "禁止内盘盲追；已持仓先卖 *60%* 锁利，留 *40%* 博外盘 >=1.5x 无上限移动止盈"
         else:
-            head = "🟡 *Pump-Aegis v2.2 | 92%-96% 临近毕业分流观察*"
+            head = f"🟡 *Pump-Aegis v2.2 | 92%-96% 临近毕业分流观察*{token_label}"
             action = "中性筹码池，已持仓建议内盘稳健止盈落袋，禁止高位裸追"
         return (
             f"{head}{badge_line}\n"
@@ -36,7 +37,7 @@ def format_telegram_signal_markdown(card: SignalCard) -> str:
             f"• [Pump.fun](https://pump.fun/coin/{card.mint}) · [GMGN](https://gmgn.ai/sol/token/{card.mint})"
         )
     return (
-        f"🟢 *Pump-Aegis v2.2 | {card.structure} ({branch_safe})*{badge_line}\n"
+        f"🟢 *Pump-Aegis v2.2 | {card.structure} ({branch_safe})*{token_label}{badge_line}\n"
         f"• *Mint*: `{card.mint}`\n"
         f"• *曲线进度*: `{card.curve_pct:.1f}%` (最高 `{card.peak_curve_pct:.1f}%`)\n"
         f"• *10s 脉冲*: `{card.u10s_buyers}` 独立真买家 | 净流入 `{card.net10s_sol:+.2f} SOL`\n"
@@ -79,13 +80,24 @@ class SignalPushHub:
         self.signals_history.appendleft(card.to_dict())
         return payload
 
-    def record_gate_block_sync(self, mint: str, gate_code: str, detail: str, curve_pct: float, slot: int) -> Dict[str, Any]:
+    def record_gate_block_sync(
+        self,
+        mint: str,
+        gate_code: str,
+        detail: str,
+        curve_pct: float,
+        slot: int,
+        token_symbol: str = "",
+        token_name: str = "",
+    ) -> Dict[str, Any]:
         item = {
             "mint": mint,
             "gate": gate_code,
             "detail": detail,
             "curve_pct": round(curve_pct, 2),
             "slot": slot,
+            "token_symbol": token_symbol,
+            "token_name": token_name,
         }
         self.gate_blocks_history.appendleft(item)
         return {"type": "GATE_BLOCK", "data": item}

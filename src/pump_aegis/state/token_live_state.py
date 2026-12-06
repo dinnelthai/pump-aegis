@@ -135,6 +135,8 @@ class TokenLiveState:
         self.is_cashback: bool = False
         self.is_mayhem: bool = False
         self.data_gap: bool = False
+        self.token_name: str = ""
+        self.token_symbol: str = ""
 
     # ------------------------------------------------------------------
     # Derived O(1) properties (Chapter 4 formulas)
@@ -242,6 +244,10 @@ class TokenLiveState:
             self.is_cashback = True
         if ev.is_mayhem:
             self.is_mayhem = True
+        if ev.token_name and not self.token_name:
+            self.token_name = ev.token_name
+        if ev.token_symbol and not self.token_symbol:
+            self.token_symbol = ev.token_symbol
 
         # 1. Genesis Mint Event (trade_type == 8)
         if ev.kind == EventKind.MINT:

@@ -296,4 +296,6 @@ class SpecialStructureEvaluator:
             mm_syndicate_badge=mm_badge,
             target_channels=channels,
             swap_idx=swap_idx,
+            token_name=state.token_name,
+            token_symbol=state.token_symbol,
         )

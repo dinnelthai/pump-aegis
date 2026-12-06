@@ -3,923 +3,1578 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pump-Aegis v2.2 · 纯内盘信号与风控工作台</title>
+  <title>PUMP-AEGIS v2.2 // OMEGA 3D HOLOGRAPHIC WAR-ROOM</title>
   <style>
     :root {
-      --bg-canvas: #f6f8f7;
-      --bg-panel: #ffffff;
-      --bg-subtle: #eef3f0;
-      --border-hairline: #dce4e0;
-      --border-strong: #bcc9c3;
-      --ink-primary: #101a17;
-      --ink-secondary: #4f635c;
-      --ink-muted: #788c85;
-      --aegis-emerald: #0b7a5c;
-      --aegis-emerald-soft: #e5f5ef;
-      --sprint-cobalt: #1d4ed8;
-      --sprint-cobalt-soft: #ebf2ff;
-      --amber-warn: #b45309;
-      --amber-warn-soft: #fef3c7;
-      --hazard-crimson: #c81e3a;
-      --hazard-crimson-soft: #fdecef;
-      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
-      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --bg-void: #02040a;
+      --accent-1: #00ffa3;
+      --accent-2: #00e5ff;
+      --accent-3: #a855f7;
+      --accent-gold: #ffb800;
+      --accent-danger: #ff2a5f;
+      --accent-1-rgb: 0, 255, 163;
+      --accent-2-rgb: 0, 229, 255;
+      --text-main: #e2e8f0;
+      --text-dim: #94a3b8;
+      --text-mute: #64748b;
+      --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+    body[data-aura="quantum"] {
+      --accent-1: #c084fc;
+      --accent-2: #38bdf8;
+      --accent-1-rgb: 192, 132, 252;
+      --accent-2-rgb: 56, 189, 248;
     }
+    body[data-aura="solar"] {
+      --accent-1: #ffb800;
+      --accent-2: #ff6b00;
+      --accent-1-rgb: 255, 184, 0;
+      --accent-2-rgb: 255, 107, 0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      background: var(--bg-canvas);
-      color: var(--ink-primary);
+      background: var(--bg-void);
+      color: var(--text-main);
       font-family: var(--font-sans);
-      font-size: 14px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      min-height: 100vh;
+      line-height: 1.4;
     }
 
-    .num {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+
+    #warp-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+    .vignette-layer {
+      position: fixed; inset: 0; z-index: 35; pointer-events: none;
+      background:
+        radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.56) 100%),
+        repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, rgba(0, 0, 0, 0.08) 3px, rgba(0, 0, 0, 0.08) 4px);
     }
 
-    /* Top Operational Bar */
-    .topbar {
-      background: var(--bg-panel);
-      border-bottom: 1px solid var(--border-hairline);
-      padding: 12px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-      position: sticky;
-      top: 0;
-      z-index: 20;
+    .letterbox-bar {
+      position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 48;
+      transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none;
+      overflow: hidden; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 24px; font-size: 10px; letter-spacing: 0.24em; color: rgba(0, 255, 163, 0.85);
+    }
+    .letterbox-top { top: 0; border-bottom: 1px solid rgba(var(--accent-1-rgb), 0.35); }
+    .letterbox-bot { bottom: 0; border-top: 1px solid rgba(var(--accent-1-rgb), 0.35); }
+    body.promo-active .letterbox-bar { height: 34px; }
+
+    #shockwave-flash {
+      position: fixed; inset: 0; z-index: 40; pointer-events: none;
+      opacity: 0; transition: opacity 0.32s ease;
     }
 
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
+    /* Kill Banner */
+    #kill-banner {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+      padding: 8px 16px; text-align: center; border-bottom: 1px solid rgba(255, 42, 95, 0.85);
+      background: repeating-linear-gradient(-45deg, rgba(255, 42, 95, 0.34), rgba(255, 42, 95, 0.34) 12px, rgba(12, 4, 8, 0.92) 12px, rgba(12, 4, 8, 0.92) 24px);
+      backdrop-filter: blur(10px);
+    }
+    .kill-inner {
+      max-width: 1640px; margin: 0 auto; display: flex; align-items: center; justify-content: center;
+      gap: 14px; font-size: 12px; letter-spacing: 0.1em; color: #ffe4e6;
     }
 
-    .brand h1 {
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+    /* Director HUD */
+    #director-hud {
+      position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%);
+      z-index: 50; width: min(680px, 92vw); pointer-events: none;
+    }
+    .director-box {
+      background: rgba(3, 8, 20, 0.94); border: 1px solid rgba(var(--accent-1-rgb), 0.72);
+      border-radius: 16px; padding: 14px 22px; backdrop-filter: blur(20px);
+      box-shadow: 0 0 60px rgba(var(--accent-1-rgb), 0.34);
     }
 
-    .brand-version {
-      font-size: 12px;
-      color: var(--aegis-emerald);
-      background: var(--aegis-emerald-soft);
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-weight: 600;
+    /* Main Shell */
+    .shell {
+      position: relative; z-index: 10; max-width: 1660px; margin: 0 auto;
+      padding: 12px 18px 42px; display: flex; flex-direction: column; gap: 14px;
     }
 
-    .topbar-controls {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .health-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-subtle);
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    .health-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--aegis-emerald);
-    }
-
-    .health-pill.halted {
-      background: var(--hazard-crimson-soft);
-      border-color: var(--hazard-crimson);
-      color: var(--hazard-crimson);
-    }
-
-    .health-pill.halted .health-dot {
-      background: var(--hazard-crimson);
-    }
-
-    button.btn {
-      appearance: none;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-panel);
-      color: var(--ink-primary);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 7px 13px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: background-color 120ms ease, border-color 120ms ease;
-    }
-
-    button.btn:hover {
-      background: var(--bg-subtle);
-    }
-
-    button.btn:focus-visible {
-      outline: 2px solid var(--aegis-emerald);
-      outline-offset: 2px;
-    }
-
-    button.btn-primary {
-      background: var(--aegis-emerald);
-      border-color: var(--aegis-emerald);
-      color: #ffffff;
-    }
-
-    button.btn-primary:hover {
-      background: #09634a;
-    }
-
-    /* Key Desk Metrics Strip */
-    .metrics-strip {
-      max-width: 1480px;
-      margin: 0 auto;
-      padding: 16px 24px 0;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-      gap: 1px;
-      background: var(--border-hairline);
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .metric-cell {
-      background: var(--bg-panel);
-      padding: 12px 16px;
-    }
-
-    .metric-title {
-      font-size: 12px;
-      color: var(--ink-secondary);
-      margin-bottom: 4px;
-    }
-
-    .metric-val {
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-
-    .metric-sub {
-      font-size: 12px;
-      color: var(--ink-muted);
-      margin-top: 2px;
-    }
-
-    /* Main Two-Column Quantitative Desk */
-    .desk {
-      max-width: 1480px;
-      margin: 0 auto;
-      padding: 18px 24px 36px;
-      display: grid;
-      grid-template-columns: minmax(0, 1.75fr) minmax(340px, 1fr);
-      gap: 20px;
-      align-items: start;
-    }
-
-    @media (max-width: 1024px) {
-      .desk {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .panel {
-      background: var(--bg-panel);
-      border: 1px solid var(--border-hairline);
-      border-radius: 8px;
-      overflow: hidden;
-    }
-
-    .panel-header {
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border-hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .panel-header h2 {
-      font-size: 15px;
-      font-weight: 700;
-    }
-
-    .seg-tabs {
-      display: inline-flex;
-      background: var(--bg-subtle);
-      padding: 3px;
-      border-radius: 6px;
-      gap: 2px;
-    }
-
-    .seg-tab {
-      border: none;
-      background: transparent;
-      color: var(--ink-secondary);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 5px 10px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-
-    .seg-tab.active {
-      background: var(--bg-panel);
-      color: var(--ink-primary);
-      box-shadow: 0 1px 2px rgba(16, 26, 23, 0.06);
-    }
-
-    /* Signal Stream Rows + Signature Bonding Curve Ruler */
-    .signal-list {
-      divide-y: 1px solid var(--border-hairline);
-    }
-
-    .signal-row {
-      padding: 16px 18px;
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .signal-row:last-child {
-      border-bottom: none;
-    }
-
-    .sig-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-      flex-wrap: wrap;
-    }
-
-    .sig-ident {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .struct-badge {
-      font-size: 12px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 4px;
-    }
-
-    .struct-S1 {
-      background: var(--amber-warn-soft);
-      color: var(--amber-warn);
-    }
-
-    .struct-S2 {
-      background: var(--aegis-emerald-soft);
-      color: var(--aegis-emerald);
-    }
-
-    .struct-S3 {
-      background: var(--sprint-cobalt-soft);
-      color: var(--sprint-cobalt);
-    }
-
-    .struct-GRAD_WATCH {
-      background: #f3e8ff;
-      color: #6b21a8;
-    }
-
-    .grad-banner {
-      margin: 0 0 10px;
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    .grad-danger {
-      background: var(--hazard-crimson-soft);
-      color: var(--hazard-crimson);
-      border: 1px solid #f5b8c3;
-    }
-
-    .grad-healthy {
-      background: var(--aegis-emerald-soft);
-      color: var(--aegis-emerald);
-      border: 1px solid #a7dfd0;
-    }
-
-    .grad-neutral {
-      background: var(--amber-warn-soft);
-      color: var(--amber-warn);
-      border: 1px solid #fcd34d;
-    }
-
-    .mm-badge {
-      font-size: 12px;
-      font-weight: 600;
-      background: #f3e8ff;
-      color: #6b21a8;
-      padding: 2px 8px;
-      border-radius: 4px;
-    }
-
-    .mint-code {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--ink-primary);
-    }
-
-    .sig-links a {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--aegis-emerald);
-      text-decoration: none;
-      margin-left: 10px;
-    }
-
-    .sig-links a:hover {
-      text-decoration: underline;
-    }
-
-    /* Signature Element: Bonding Curve Progress & 94% Bifurcation Ruler */
-    .curve-ruler-wrap {
-      margin: 10px 0 12px;
-    }
-
-    .curve-ruler-labels {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12px;
-      color: var(--ink-secondary);
-      margin-bottom: 5px;
-    }
-
-    .curve-track {
+    /* HUD Panel */
+    .omega-panel {
       position: relative;
-      height: 10px;
-      background: var(--bg-subtle);
-      border-radius: 3px;
-      overflow: hidden;
-      border: 1px solid var(--border-hairline);
+      background: linear-gradient(160deg, rgba(8, 16, 32, 0.84), rgba(3, 7, 16, 0.92));
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(var(--accent-2-rgb), 0.22);
+      border-radius: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.18s ease-out;
+    }
+    .omega-panel::before, .omega-panel::after {
+      content: ""; position: absolute; width: 13px; height: 13px; pointer-events: none; z-index: 2;
+    }
+    .omega-panel::before {
+      top: -1px; left: -1px; border-top: 2px solid var(--accent-2); border-left: 2px solid var(--accent-2);
+      border-top-left-radius: 6px; filter: drop-shadow(0 0 6px var(--accent-2));
+    }
+    .omega-panel::after {
+      bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent-1); border-right: 2px solid var(--accent-1);
+      border-bottom-right-radius: 6px; filter: drop-shadow(0 0 6px var(--accent-1));
     }
 
-    .curve-fill {
-      height: 100%;
-      background: var(--aegis-emerald);
-      transition: width 180ms ease;
+    .plasma-frame {
+      border-color: rgba(var(--accent-1-rgb), 0.45);
+      box-shadow: 0 0 34px rgba(var(--accent-1-rgb), 0.14), 0 18px 48px rgba(0, 0, 0, 0.72);
+    }
+    .gold-frame {
+      border-color: rgba(255, 184, 0, 0.5);
+      box-shadow: 0 0 36px rgba(255, 184, 0, 0.16), 0 18px 48px rgba(0, 0, 0, 0.72);
     }
 
-    .curve-fill.sprint {
-      background: var(--sprint-cobalt);
+    body.kill-lockdown .omega-panel {
+      border-color: rgba(255, 42, 95, 0.55);
+      box-shadow: 0 0 30px rgba(255, 42, 95, 0.22);
+    }
+    body.kill-lockdown .omega-panel::before,
+    body.kill-lockdown .omega-panel::after {
+      border-color: #ff2a5f; filter: drop-shadow(0 0 8px #ff2a5f);
     }
 
-    .curve-tick-94 {
-      position: absolute;
-      left: 94%;
-      top: -2px;
-      bottom: -2px;
-      width: 2px;
-      background: var(--hazard-crimson);
-      title: "94% 毕业分流线";
+    /* Holo KPI Card */
+    .holo-card { transform-style: preserve-3d; will-change: transform; overflow: hidden; padding: 13px 14px; display: flex; flex-direction: column; justify-content: space-between; }
+    .holo-sheen {
+      position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
+      background: radial-gradient(circle 160px at var(--mx, 50%) var(--my, 50%), rgba(var(--accent-1-rgb), 0.22), transparent 70%);
+    }
+    .holo-card:hover .holo-sheen { opacity: 1; }
+    .holo-card:hover { border-color: rgba(var(--accent-1-rgb), 0.55); }
+
+    /* Glow Text */
+    .glow-1 { color: var(--accent-1); text-shadow: 0 0 16px rgba(var(--accent-1-rgb), 0.72); }
+    .glow-2 { color: var(--accent-2); text-shadow: 0 0 16px rgba(var(--accent-2-rgb), 0.72); }
+    .glow-gold { color: #ffd166; text-shadow: 0 0 16px rgba(255, 184, 0, 0.78); }
+    .glow-danger { color: #ff4d79; text-shadow: 0 0 16px rgba(255, 42, 95, 0.8); }
+
+    /* Header */
+    .topbar { padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      position: relative; width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, rgba(var(--accent-1-rgb), 0.22), rgba(var(--accent-2-rgb), 0.18));
+      border: 1px solid rgba(var(--accent-1-rgb), 0.58);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 26px rgba(var(--accent-1-rgb), 0.28);
+    }
+    .brand-title { font-size: 17px; font-weight: 900; letter-spacing: 0.15em; color: #fff; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 700;
+      letter-spacing: 0.06em; border: 1px solid transparent;
+    }
+    .badge-cyan { background: rgba(0, 229, 255, 0.15); border-color: rgba(0, 229, 255, 0.45); color: #a5f3fc; }
+    .badge-emerald { background: rgba(0, 255, 163, 0.15); border-color: rgba(0, 255, 163, 0.45); color: #a7f3d0; }
+    .badge-amber { background: rgba(255, 184, 0, 0.18); border-color: rgba(255, 184, 0, 0.55); color: #fde68a; }
+    .badge-rose { background: rgba(255, 42, 95, 0.18); border-color: rgba(255, 42, 95, 0.55); color: #fecdd3; }
+    .badge-violet { background: rgba(168, 85, 247, 0.18); border-color: rgba(168, 85, 247, 0.5); color: #e9d5ff; }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .btn {
+      padding: 6px 11px; border-radius: 8px; font-size: 11px; font-weight: 700;
+      border: 1px solid rgba(100, 116, 139, 0.45); background: rgba(15, 23, 42, 0.78);
+      color: #e2e8f0; cursor: pointer; transition: all 0.18s ease;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn:hover { border-color: rgba(var(--accent-2-rgb), 0.7); color: #fff; transform: translateY(-1px); }
+    .btn-omega {
+      position: relative; overflow: hidden; color: #fff;
+      background: linear-gradient(135deg, rgba(var(--accent-1-rgb), 0.28), rgba(var(--accent-2-rgb), 0.28));
+      border-color: rgba(var(--accent-1-rgb), 0.78);
+      box-shadow: 0 0 22px rgba(var(--accent-1-rgb), 0.32);
+    }
+    .btn-omega::after {
+      content: ""; position: absolute; top: 0; left: -130%; width: 55%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent);
+      transform: skewX(-24deg); animation: sheen 2.8s infinite;
+    }
+    @keyframes sheen { 0%, 55% { left: -130%; } 100% { left: 160%; } }
+    .btn-danger { background: rgba(255, 42, 95, 0.22); border-color: rgba(255, 42, 95, 0.65); color: #fecdd3; }
+    .btn-danger:hover { background: rgba(255, 42, 95, 0.4); }
+    .btn-danger-solid { background: #e11d48; border-color: #fda4af; color: #fff; box-shadow: 0 0 18px rgba(255, 42, 95, 0.45); }
+    .btn-danger-solid:hover { background: #f43f5e; }
+    .btn-amber { background: rgba(255, 184, 0, 0.15); border-color: rgba(255, 184, 0, 0.5); color: #fde68a; }
+    .btn-cyan { background: rgba(0, 229, 255, 0.12); border-color: rgba(0, 229, 255, 0.45); color: #a5f3fc; }
+
+    .aura-picker {
+      display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px;
+      background: #030712; border: 1px solid rgba(51, 65, 85, 0.8);
+    }
+    .aura-dot { width: 14px; height: 14px; border-radius: 99px; border: none; cursor: pointer; transition: transform 0.15s; }
+    .aura-dot:hover { transform: scale(1.2); }
+
+    /* Ticker */
+    .tape-bar { padding: 6px 12px; display: flex; align-items: center; gap: 12px; overflow: hidden; }
+    .ticker-wrap {
+      flex: 1; overflow: hidden; white-space: nowrap; font-size: 11px; color: #cbd5e1;
+      mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
+    }
+    .ticker-track { display: inline-flex; gap: 28px; animation: marquee 30s linear infinite; }
+    .ticker-track:hover { animation-play-state: paused; }
+    @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+
+    /* Grids */
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    .hero-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 14px; }
+    .ops-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+
+    @media (max-width: 1200px) {
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .hero-grid, .ops-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
-    .sig-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-      gap: 10px;
-      background: var(--bg-canvas);
-      padding: 10px 12px;
-      border-radius: 6px;
+    .panel-pad { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .panel-title { font-size: 13px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; display: flex; align-items: center; gap: 8px; }
+
+    .stage-box {
+      position: relative; flex: 1; min-height: 345px; border-radius: 12px;
+      background: rgba(1, 3, 8, 0.92); border: 1px solid rgba(0, 229, 255, 0.22); overflow: hidden;
+    }
+    .moon-box {
+      position: relative; flex: 1; min-height: 240px; border-radius: 12px;
+      background: rgba(1, 3, 8, 0.92); border: 1px solid rgba(255, 184, 0, 0.25); overflow: hidden;
     }
 
-    .kv-label {
-      font-size: 11px;
-      color: var(--ink-muted);
+    /* Pulse Dot */
+    .dot { width: 8px; height: 8px; border-radius: 99px; display: inline-block; }
+    .dot-ping { animation: ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite; }
+    @keyframes ping { 0% { opacity: 1; transform: scale(1); } 75%, 100% { opacity: 0; transform: scale(2.1); } }
+
+    /* Shake */
+    @keyframes micro-shake {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-2.5px, 1.5px); }
+      50% { transform: translate(2px, -2px); }
+      75% { transform: translate(-1.5px, 1px); }
+    }
+    .shake-hit { animation: micro-shake 0.22s ease-out; }
+
+    /* Cards & Lists */
+    .scroll-list { display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow-y: auto; padding-right: 4px; }
+    .sub-card {
+      border-radius: 12px; background: rgba(5, 13, 30, 0.94);
+      border: 1px solid rgba(51, 65, 85, 0.65); padding: 11px 12px;
+      transition: border-color 0.2s;
+    }
+    .sub-card:hover { border-color: rgba(var(--accent-2-rgb), 0.55); }
+    .mini-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+    .mini-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .mini-cell { background: #02050d; border: 1px solid rgba(30, 41, 59, 0.85); border-radius: 7px; padding: 5px 6px; text-align: center; font-size: 10px; }
+    .mini-cell .lbl { color: var(--text-mute); font-size: 9px; }
+    .mini-cell .val { font-weight: 800; margin-top: 2px; }
+
+    /* Tabs */
+    .tab-bar { display: flex; gap: 4px; background: #030712; padding: 4px; border-radius: 10px; border: 1px solid #1e293b; }
+    .tab-btn {
+      flex: 1; padding: 6px 8px; border-radius: 7px; border: 1px solid transparent;
+      background: transparent; color: #94a3b8; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(0, 229, 255, 0.18); border-color: rgba(0, 229, 255, 0.45); color: #cffafe; }
+
+    /* Progress Bar */
+    .bar-bg { height: 7px; width: 100%; border-radius: 99px; background: #1e293b; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 0.5s ease; }
+
+    /* Links & Quick Action Chips */
+    .chip-link {
+      padding: 2px 7px; border-radius: 5px; background: #0f172a; border: 1px solid #334155;
+      color: #cbd5e1; font-size: 10px; text-decoration: none; cursor: pointer;
+    }
+    .chip-link:hover { border-color: var(--accent-2); color: #fff; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-card { width: min(440px, 100%); padding: 20px; }
+    .modal-input {
+      width: 100%; margin-top: 10px; padding: 9px 12px; border-radius: 8px;
+      background: #02050c; border: 1px solid rgba(0, 229, 255, 0.45);
+      color: #a5f3fc; font-size: 12px; outline: none;
     }
 
-    .kv-val {
-      font-size: 13px;
-      font-weight: 600;
-      margin-top: 1px;
+    /* Toast */
+    #toast {
+      position: fixed; top: 64px; right: 20px; z-index: 70;
+      padding: 10px 16px; border-radius: 12px; background: rgba(3, 9, 22, 0.96);
+      border: 1px solid rgba(var(--accent-1-rgb), 0.65); color: #a7f3d0; font-size: 12px;
+      box-shadow: 0 0 30px rgba(var(--accent-1-rgb), 0.35);
     }
 
-    /* Right Rail: 6-Gate Shield Funnel & Ledger */
-    .rail-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
+    body.cinema-mode .hide-in-cinema { display: none !important; }
+    @keyframes popIn { 0% { opacity: 0; transform: translateY(-10px) scale(0.97); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    .pop-in { animation: popIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-    .gate-list {
-      padding: 14px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 11px;
-    }
-
-    .gate-item-head {
-      display: flex;
-      justify-content: space-between;
-      font-size: 13px;
-      margin-bottom: 4px;
-    }
-
-    .gate-bar-bg {
-      height: 6px;
-      background: var(--bg-subtle);
-      border-radius: 3px;
-      overflow: hidden;
-    }
-
-    .gate-bar-fill {
-      height: 100%;
-      background: var(--hazard-crimson);
-      width: 0%;
-      transition: width 200ms ease;
-    }
-
-    .compact-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-
-    .compact-table th {
-      text-align: left;
-      font-weight: 600;
-      color: var(--ink-secondary);
-      padding: 8px 14px;
-      background: var(--bg-canvas);
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .compact-table td {
-      padding: 8px 14px;
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .pnl-pos {
-      color: var(--aegis-emerald);
-      font-weight: 700;
-    }
-
-    .pnl-neg {
-      color: var(--hazard-crimson);
-      font-weight: 700;
-    }
-
-    .empty-box {
-      padding: 36px 20px;
-      text-align: left;
-      color: var(--ink-secondary);
-    }
-
-    .empty-box p {
-      max-width: 58ch;
-      margin-bottom: 12px;
-    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(4, 8, 18, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(var(--accent-2-rgb), 0.35); border-radius: 99px; }
   </style>
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>Pump-Aegis 内盘量化风控与共振工作台</h1>
-      <span class="brand-version">v2.2 实盘标准</span>
+<body data-aura="emerald">
+  <canvas id="warp-bg"></canvas>
+  <div class="vignette-layer"></div>
+
+  <!-- Cinema Letterbox Bars -->
+  <div class="letterbox-bar letterbox-top mono">
+    <span>PUMP-AEGIS v2.2 // OMEGA HYPER-CORE</span>
+    <span>60-DAY EMPIRICAL BLIND TEST · PF 5.66 · +35.72% EV</span>
+  </div>
+  <div class="letterbox-bar letterbox-bot"></div>
+
+  <div id="shockwave-flash"></div>
+
+  <!-- Kill Switch Banner -->
+  <div id="kill-banner" class="hidden">
+    <div class="kill-inner mono">
+      <span class="dot dot-ping" style="background:#ff2a5f"></span>
+      <strong>⚠ KILL SWITCH ENGAGED — AUTO-BOT BUY PIPELINE LOCKED (0ms EXIT &amp; MOONBAG TRAILING ACTIVE)</strong>
+      <button onclick="toggleKillSwitch()" class="btn btn-danger">解除熔断 RESUME</button>
     </div>
-    <div class="topbar-controls">
-      <div id="healthPill" class="health-pill">
-        <span class="health-dot"></span>
-        <span id="healthText">流式心跳正常 · 0 ms</span>
+  </div>
+
+  <!-- Director Subtitle HUD -->
+  <div id="director-hud" class="hidden">
+    <div class="director-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;">
+        <span id="dir-scene" class="mono" style="font-size:11px;font-weight:800;letter-spacing:0.22em;color:#67e8f9">SCENE 01 / 04</span>
+        <div class="bar-bg" style="width:140px;height:6px;"><div id="dir-bar" class="bar-fill" style="width:25%;background:linear-gradient(90deg,#00e5ff,#00ffa3,#ffb800)"></div></div>
       </div>
-      <button class="btn" id="reloadBtn" type="button">热重载策略配置</button>
-      <button class="btn btn-primary" id="replayBtn" type="button">回放盲测样本流</button>
+      <div id="dir-title" class="glow-1" style="font-size:18px;font-weight:900;">3D 陀螺仪六环激光盾 · 0ms 击碎 1,505 换壳庄家团伙</div>
+      <div id="dir-sub" class="mono" style="font-size:11px;color:#cbd5e1;margin-top:4px;">47,107 个纯 Pump.fun 代币 60 天实证 · L1b 二跳暗转透视 · 实时拦截 94.8% 毒盘</div>
     </div>
-  </header>
+  </div>
 
-  <section class="metrics-strip">
-    <div class="metric-cell">
-      <div class="metric-title">已扫描纯内盘事件</div>
-      <div class="metric-val num" id="mEvents">0</div>
-      <div class="metric-sub" id="mPools">内存活跃池: 0</div>
-    </div>
-    <div class="metric-cell">
-      <div class="metric-title">共振信号计数 (S1 / S2 / S3 / 分流)</div>
-      <div class="metric-val num" id="mSignals">0 / 0 / 0 / 0</div>
-      <div class="metric-sub">真人端推 S2 + S1换血 + 94%分流</div>
-    </div>
-    <div class="metric-cell">
-      <div class="metric-title">影子自营胜率与盈亏比</div>
-      <div class="metric-val num" id="mShadowPf">PF 0.00</div>
-      <div class="metric-sub num" id="mShadowWr">0 笔成交 · 胜率 0.0%</div>
-    </div>
-    <div class="metric-cell">
-      <div class="metric-title">单笔均值期望 (扣 2% 费)</div>
-      <div class="metric-val num" id="mMeanEv">+0.00%</div>
-      <div class="metric-sub num" id="mNetSol">累计净收益: +0.0000 SOL</div>
-    </div>
-    <div class="metric-cell">
-      <div class="metric-title">预置声誉图谱索引</div>
-      <div class="metric-val num" id="mWatchlist">0</div>
-      <div class="metric-sub" id="mWatchSub">黑名单桥接号与惯犯团伙</div>
-    </div>
-  </section>
-
-  <main class="desk">
-    <!-- Left Primary Workbench: Live S1/S2/S3 Resonance Signals -->
-    <section class="panel">
-      <div class="panel-header">
-        <h2>实时过检共振信号流（已通过六道致死安检门）</h2>
-        <div class="seg-tabs" role="tablist">
-          <button class="seg-tab active" data-filter="HUMAN" type="button">真人推荐 (S2 + S1换血 + 94%分流)</button>
-          <button class="seg-tab" data-filter="ALL" type="button">全部结构 (S1 + S2 + S3 + 分流)</button>
-          <button class="seg-tab" data-filter="BOT" type="button">机器自营 (S1 + S2)</button>
+  <div class="shell">
+    <!-- TOP COMMAND BAR -->
+    <header class="omega-panel topbar">
+      <div class="brand-row">
+        <div class="brand-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="var(--accent-1)" stroke-width="1.8" fill="rgba(0,255,163,0.12)"/>
+            <polygon points="12,6 17,9 17,15 12,18 7,15 7,9" stroke="var(--accent-2)" stroke-width="1.4" fill="rgba(0,229,255,0.14)"/>
+            <circle cx="12" cy="12" r="2.2" fill="#fff"/>
+          </svg>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="brand-title">PUMP<span class="glow-1">-AEGIS</span></span>
+            <span class="badge badge-cyan mono">OMEGA v2.2</span>
+            <span id="ws-badge" class="badge badge-emerald mono">● WS CONNECTING</span>
+            <span id="mode-badge" class="badge badge-amber mono">SHADOW</span>
+          </div>
+          <div class="mono" style="font-size:11px;color:#94a3b8;margin-top:3px;display:flex;gap:10px;flex-wrap:wrap;">
+            <span>SLOT <strong id="hdr-slot" class="glow-2">#--</strong></span>
+            <span style="color:#334155">|</span>
+            <span>POOLS <strong id="hdr-pools" style="color:#e2e8f0">0</strong></span>
+            <span style="color:#334155">|</span>
+            <span>WATCHLIST <strong id="hdr-watch" style="color:#fcd34d">1,505</strong></span>
+            <span style="color:#334155">|</span>
+            <span>SCHEMA <strong id="hdr-schema" class="glow-1">2.2.0</strong></span>
+          </div>
         </div>
       </div>
-      <div id="signalContainer" class="signal-list">
-        <div class="empty-box">
-          <p>当前暂无实时触发信号。点击右上角「回放盲测样本流」可立即推演盲测集中的真实 S1/S2/S3 点火、换壳桥接号拦截与 94% 毕业分流过程，或在启动时传入 Solana WSS 节点订阅主网。</p>
+
+      <div class="controls">
+        <!-- 3-Aura Theme Switcher -->
+        <div class="aura-picker hide-in-cinema" title="切换全息光效主题">
+          <button class="aura-dot" onclick="setAura('emerald')" style="background:#00ffa3;box-shadow:0 0 8px #00ffa3"></button>
+          <button class="aura-dot" onclick="setAura('quantum')" style="background:#c084fc;box-shadow:0 0 8px #c084fc"></button>
+          <button class="aura-dot" onclick="setAura('solar')" style="background:#ffb800;box-shadow:0 0 8px #ffb800"></button>
+        </div>
+
+        <button onclick="runOmegaPromo()" class="btn btn-omega">🎬 12秒大片</button>
+        <button onclick="triggerReplayDemo()" class="btn btn-cyan hide-in-cinema" title="从后端回放真实 OOS 样本流">▶ 实盘回放</button>
+        <button onclick="triggerRugBarrage()" class="btn btn-danger hide-in-cinema">⚡ 毒盘齐射</button>
+        <button onclick="triggerRocket30x()" class="btn btn-amber hide-in-cinema">🚀 冲击30x</button>
+        <button id="btn-audio" onclick="toggleAudio()" class="btn mono">🔇 音效</button>
+        <button id="btn-cinema" onclick="toggleCinema()" class="btn mono">📸 录屏</button>
+        <button onclick="openModal('auth-modal')" class="btn btn-cyan mono hide-in-cinema">🔑 <span id="auth-label">口令</span></button>
+        <button onclick="toggleKillSwitch()" class="btn btn-danger mono">🛑 KILL</button>
+        <button onclick="openModal('flatten-modal')" class="btn btn-danger-solid mono">FLATTEN</button>
+      </div>
+    </header>
+
+    <!-- LIVE TELEMETRY TAPE -->
+    <div class="omega-panel tape-bar">
+      <span class="badge badge-emerald mono" style="flex-shrink:0">ON-CHAIN TAPE</span>
+      <div class="ticker-wrap mono">
+        <div class="ticker-track" id="tape-track">
+          <span><b style="color:#fb7185">✕ L1b SHIELD</b> 1,505 BURNER SYNDICATE WATCHLIST ARMED</span>
+          <span><b class="glow-1">⚡ S2_B ALPHA</b> VWAP ≥ 1.02x · 15-60s CONSOLIDATION (+14.06% EV / PF 2.09)</span>
+          <span><b class="glow-gold">🚀 OUTER 40%</b> ≥1.50x UNCAPPED TRAILING STOP (-22% DRAWDOWN)</span>
+          <span><b class="glow-2">🛡️ 94% SPLIT</b> WHITELIST 60/40 BIFURCATION · 0ms INSIDER LATCH</span>
+          <span><b style="color:#fb7185">✕ L1b SHIELD</b> 1,505 BURNER SYNDICATE WATCHLIST ARMED</span>
+          <span><b class="glow-1">⚡ S2_B ALPHA</b> VWAP ≥ 1.02x · 15-60s CONSOLIDATION (+14.06% EV / PF 2.09)</span>
+          <span><b class="glow-gold">🚀 OUTER 40%</b> ≥1.50x UNCAPPED TRAILING STOP (-22% DRAWDOWN)</span>
+          <span><b class="glow-2">🛡️ 94% SPLIT</b> WHITELIST 60/40 BIFURCATION · 0ms INSIDER LATCH</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6 HOLOGRAPHIC KPI TILES -->
+    <section class="kpi-grid">
+      <div class="omega-panel holo-card">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
+          <span>WALLET 余额</span><span class="glow-2">◎ SOL</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
+          <span id="kpi-sol" style="font-size:24px;font-weight:900;color:#fff">--</span>
+          <span style="font-size:11px;color:#94a3b8">SOL</span>
+        </div>
+        <div class="mono" style="margin-top:4px;font-size:10px;color:#94a3b8">敞口 <strong id="kpi-exp" style="color:#67e8f9">0.00 SOL</strong></div>
+      </div>
+
+      <div class="omega-panel holo-card plasma-frame">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#6ee7b7">
+          <span>NET PNL 净盈亏</span><span>实盘已结</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
+          <span id="kpi-pnl" class="glow-1" style="font-size:24px;font-weight:900">+0.000</span>
+          <span style="font-size:11px;color:#6ee7b7">SOL</span>
+        </div>
+        <div id="kpi-wr" class="mono" style="margin-top:4px;font-size:10px;color:#a7f3d0">胜率 0.0% · 0 笔成交</div>
+      </div>
+
+      <div class="omega-panel holo-card gold-frame">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#fcd34d">
+          <span>MOONBAG PEAK</span><span>40% 无上限</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
+          <span id="kpi-moon" class="glow-gold" style="font-size:24px;font-weight:900">19.52x</span>
+          <span id="kpi-moon-pct" style="font-size:11px;color:#6ee7b7">+1,852%</span>
+        </div>
+        <div id="kpi-moon-sub" class="mono" style="margin-top:4px;font-size:10px;color:#fde68a">动态 -22% 止盈线 <span id="kpi-floor">15.22x</span></div>
+      </div>
+
+      <div class="omega-panel holo-card">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
+          <span>RUGS VAPORIZED</span><span style="color:#fb7185;font-weight:800">L1-L5</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
+          <span id="kpi-blocked" class="glow-danger" style="font-size:24px;font-weight:900">0</span>
+          <span style="font-size:11px;color:#94a3b8">拦截</span>
+        </div>
+        <div class="mono" style="margin-top:4px;font-size:10px;color:#94a3b8">L1b 换壳团伙 <strong id="kpi-l1b" style="color:#fda4af">0</strong> 次</div>
+      </div>
+
+      <div class="omega-panel holo-card">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
+          <span>PROFIT FACTOR</span><span class="glow-2">v2.2</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;gap:6px;">
+          <span id="kpi-pf" class="glow-2" style="font-size:24px;font-weight:900">0.00</span>
+          <span id="kpi-ev" style="font-size:11px;color:#6ee7b7">+0.0% EV</span>
+        </div>
+        <div id="kpi-grad" class="mono" style="margin-top:4px;font-size:10px;color:#94a3b8">外盘毕业率 0.0%</div>
+      </div>
+
+      <div class="omega-panel holo-card">
+        <div class="holo-sheen"></div>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
+          <span>DAILY LOSS GUARD</span><span id="kpi-risk-tag" style="color:#34d399;font-weight:800">ARMED</span>
+        </div>
+        <div class="mono" style="margin-top:6px;display:flex;align-items:baseline;justify-content:space-between;">
+          <span id="kpi-loss" style="font-size:18px;font-weight:900;color:#fff">0.00 <span style="font-size:11px;color:#94a3b8">/ 0.25◎</span></span>
+          <span id="kpi-loss-pct" style="font-size:11px;color:#34d399">0%</span>
+        </div>
+        <div class="bar-bg" style="margin-top:8px;"><div id="kpi-loss-bar" class="bar-fill" style="width:4%;background:linear-gradient(90deg,#00ffa3,#00e5ff)"></div></div>
+      </div>
+    </section>
+
+    <!-- HERO STAGE: 3D GYROSCOPIC LASER SHIELD + MOONBAG ROCKET -->
+    <section class="hero-grid">
+      <div class="omega-panel plasma-frame panel-pad">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">
+              <span class="dot dot-ping" style="background:var(--accent-1)"></span>
+              <span>AEGIS OMEGA 3D 陀螺仪排雷护盾</span>
+              <span class="glow-2 mono" style="font-size:11px">// 3D PLASMA DEFENSE CORE</span>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
+              实时映射链上 <span class="mono" style="color:#fda4af">GATE_BLOCK</span> 与 <span class="mono glow-1">S2-B / S1-B SIGNAL</span>：毒盘撞击防线瞬间等离子击碎，Alpha 穿透核心点火
+            </div>
+          </div>
+          <div class="mono" style="display:flex;gap:6px;font-size:10px;">
+            <span class="badge badge-rose">⚡ 等离子拦截</span>
+            <span class="badge badge-emerald">✦ ALPHA 超新星</span>
+            <span id="fps-badge" class="badge badge-cyan">60 FPS</span>
+          </div>
+        </div>
+
+        <div id="radar-stage" class="stage-box">
+          <canvas id="shield3d-canvas" style="width:100%;height:100%;display:block"></canvas>
+          <div style="position:absolute;top:12px;left:12px;pointer-events:none;max-width:265px;display:flex;flex-direction:column;gap:5px;">
+            <div class="mono" style="font-size:10px;letter-spacing:0.2em;color:rgba(103,232,249,0.9)">● LIVE PLASMA INTERCEPTOR</div>
+            <div id="combat-log" class="mono" style="display:flex;flex-direction:column;gap:4px;font-size:10px;"></div>
+          </div>
+          <div class="mono" style="position:absolute;bottom:10px;left:12px;right:12px;pointer-events:none;display:flex;justify-content:space-between;font-size:10px;">
+            <span style="padding:3px 8px;border-radius:7px;background:rgba(2,6,18,0.85);border:1px solid rgba(51,65,85,0.6);color:#cbd5e1">点击雷达任意位置可发射测试数据包</span>
+            <span style="padding:3px 8px;border-radius:7px;background:rgba(2,6,18,0.85);border:1px solid rgba(0,229,255,0.25);color:#94a3b8">
+              <b style="color:#fb7185">L1</b>·<b style="color:#fda4af">L1b(1505)</b>·<b style="color:#fcd34d">L2</b>·<b style="color:#fdba74">L3</b>·<b style="color:#67e8f9">L4</b>·<b style="color:#d8b4fe">L5</b>→<b class="glow-1">CORE</b>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- MOONBAG TELEMETRY -->
+      <div class="omega-panel gold-frame panel-pad">
+        <div class="panel-head" style="align-items:flex-start">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="moon-tag" class="badge badge-amber mono">OUTER 40% MOONBAG</span>
+              <span id="moon-sym" class="mono" style="font-size:15px;font-weight:900;color:#fff">$NEKO</span>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
+              突破 <span class="mono glow-2">1.50x</span> 激活无上限移动止盈，动态 <span class="mono" style="color:#fcd34d">-22%</span> 防线紧跟 ATH
+            </div>
+          </div>
+          <div class="mono" style="text-align:right">
+            <div id="moon-mult" class="glow-gold" style="font-size:22px;font-weight:900">19.52x</div>
+            <div id="moon-floor" style="font-size:10px;color:#6ee7b7">止盈防线 15.22x</div>
+          </div>
+        </div>
+
+        <div class="moon-box">
+          <canvas id="moon-canvas" style="width:100%;height:100%;display:block"></canvas>
+          <div class="mono" style="position:absolute;top:10px;left:12px;display:flex;gap:6px;font-size:10px;pointer-events:none;">
+            <span class="badge badge-emerald">✓ 1.50x TRAILING ON</span>
+            <span id="moon-ath-pill" class="badge badge-amber">ATH 19.52x</span>
+          </div>
+        </div>
+
+        <div class="mini-grid-3 mono">
+          <div class="mini-cell"><div class="lbl">内盘 60% 已落袋</div><div id="moon-inner-sol" class="val" style="color:#6ee7b7">+0.142◎</div></div>
+          <div class="mini-cell"><div class="lbl">40% 底仓浮盈</div><div id="moon-sol" class="val glow-gold">+1.846◎</div></div>
+          <button id="moon-close-btn" onclick="closeMoonbagTarget()" class="btn btn-danger" style="justify-content:center;flex-direction:column;gap:1px;">
+            <span>市价止盈</span>
+            <span style="font-size:9px;opacity:0.8;font-weight:500">JITO 0ms SELL</span>
+          </button>
         </div>
       </div>
     </section>
 
-    <!-- Right Rail: 6-Gate Lethal Shield + Shadow Position Ledger + Red Flag Feed -->
-    <aside class="rail-stack">
-      <section class="panel">
-        <div class="panel-header">
-          <h2>六道致死过滤门拦截漏斗</h2>
-          <span class="num" style="font-size:12px;color:var(--ink-muted)" id="evalCountLabel">已评估 0 币</span>
+    <!-- BOTTOM 3-COLUMN OPS WORKSPACE -->
+    <section class="ops-grid">
+      <!-- COL 1: LIVE ALPHA SIGNALS -->
+      <div class="omega-panel panel-pad">
+        <div class="panel-head">
+          <div class="panel-title">
+            <span class="dot" style="background:var(--accent-1);box-shadow:0 0 8px var(--accent-1)"></span>
+            <span>实盘信号流 ALPHA SIGNALS</span>
+          </div>
+          <span class="badge badge-cyan mono">S2 + S1_B + 94%</span>
         </div>
-        <div class="gate-list">
-          <div>
-            <div class="gate-item-head"><span>L1 流水线连发工厂 Dev</span><span class="num" id="gL1">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL1"></div></div>
-          </div>
-          <div>
-            <div class="gate-item-head"><span>L1b 换壳帝国私有桥接号 (Master 5)</span><span class="num" id="gL1b">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL1b"></div></div>
-          </div>
-          <div>
-            <div class="gate-item-head"><span>L2 SPL 暗仓分仓 / 零买白号砸盘</span><span class="num" id="gL2">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL2"></div></div>
-          </div>
-          <div>
-            <div class="gate-item-head"><span>L3 同块非标 Gas 惯犯团伙 (Master 1)</span><span class="num" id="gL3">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL3"></div></div>
-          </div>
-          <div>
-            <div class="gate-item-head"><span>L4 双侧捆绑门 (切 5%-70% 慢出盘)</span><span class="num" id="gL4">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL4"></div></div>
-          </div>
-          <div>
-            <div class="gate-item-head"><span>L5 低分散度 BumpBot 对倒假量</span><span class="num" id="gL5">0</span></div>
-            <div class="gate-bar-bg"><div class="gate-bar-fill" id="barL5"></div></div>
+        <div id="signal-feed" class="scroll-list">
+          <div class="sub-card mono" style="text-align:center;color:#64748b;padding:28px 12px;font-size:11px;">
+            等待链上信号接入… 可点右上角「▶ 实盘回放」或「🎬 12秒大片」预览
           </div>
         </div>
-      </section>
+      </div>
 
-      <section class="panel">
-        <div class="panel-header">
-          <h2>四级自适应退出账本 (Auto-Bot 影子盘)</h2>
+      <!-- COL 2: ACTIVE POSITIONS -->
+      <div class="omega-panel panel-pad">
+        <div class="panel-head">
+          <div class="panel-title">
+            <span class="dot" style="background:#ffb800;box-shadow:0 0 8px #ffb800"></span>
+            <span>实盘持仓与出场状态机</span>
+          </div>
+          <span id="active-count-badge" class="badge badge-emerald mono">0 ACTIVE</span>
         </div>
-        <div style="overflow-x:auto;">
-          <table class="compact-table">
-            <thead>
-              <tr>
-                <th>标的</th>
-                <th>战法</th>
-                <th>退出原因</th>
-                <th>净收益</th>
-              </tr>
-            </thead>
-            <tbody id="posTableBody">
-              <tr><td colspan="4" style="color:var(--ink-muted);padding:14px;">等待首笔影子持仓结算</td></tr>
-            </tbody>
-          </table>
+        <div id="active-positions-list" class="scroll-list">
+          <div class="sub-card mono" style="text-align:center;color:#64748b;padding:28px 12px;font-size:11px;">
+            当前无活跃持仓 · 0ms 内部人偷卖锁存就绪
+          </div>
         </div>
-      </section>
+      </div>
 
-      <section class="panel">
-        <div class="panel-header">
-          <h2>最新毒盘红标实时拦截</h2>
+      <!-- COL 3: 3-TAB INTELLIGENCE RAIL -->
+      <div class="omega-panel panel-pad">
+        <div class="tab-bar mono">
+          <button id="tab-btn-gates" class="tab-btn active" onclick="switchTab('gates')">六道排雷盾</button>
+          <button id="tab-btn-fills" class="tab-btn" onclick="switchTab('fills')">链上回执</button>
+          <button id="tab-btn-attr" class="tab-btn" onclick="switchTab('attr')">分支归因</button>
         </div>
-        <div style="overflow-x:auto;">
-          <table class="compact-table">
-            <thead>
-              <tr>
-                <th>标的</th>
-                <th>拦截门</th>
-                <th>曲线</th>
-                <th>取证摘要</th>
-              </tr>
-            </thead>
-            <tbody id="gateTableBody">
-              <tr><td colspan="4" style="color:var(--ink-muted);padding:14px;">等待链上扫描流</td></tr>
-            </tbody>
-          </table>
+
+        <!-- TAB 1: GATES -->
+        <div id="tab-gates" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8">
+            <span>SQLite 情报库: <strong style="color:#6ee7b7">热持久化</strong></span>
+            <span>累计拦截: <strong id="gate-total-lbl" style="color:#fda4af">0</strong></span>
+          </div>
+          <div id="gate-bars" class="mono" style="display:flex;flex-direction:column;gap:8px;font-size:11px;"></div>
+          <div id="gate-recent-list" class="mono" style="display:flex;flex-direction:column;gap:4px;font-size:10px;max-height:110px;overflow-y:auto;"></div>
+          <div style="padding:10px;border-radius:10px;background:#030916;border:1px solid rgba(0,229,255,0.22);font-size:11px;color:#cbd5e1;">
+            <strong style="color:#67e8f9">v2.2 封堵二跳：</strong>任意 ≥100 万枚 SPL 转账无条件双端查表，彻底击穿 <span class="mono" style="color:#fcd34d">Dev → Slot0 → 白号</span> 暗转砸盘。
+          </div>
         </div>
-      </section>
-    </aside>
-  </main>
+
+        <!-- TAB 2: FILLS & CLOSED -->
+        <div id="tab-fills" class="hidden scroll-list"></div>
+
+        <!-- TAB 3: BRANCH ATTRIBUTION -->
+        <div id="tab-attr" class="hidden" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- AUTH MODAL -->
+  <div id="auth-modal" class="modal-backdrop hidden">
+    <div class="omega-panel modal-card">
+      <div class="mono" style="font-size:14px;font-weight:800;color:#fff">🔑 管理口令授权 (X-Aegis-Token)</div>
+      <div style="font-size:12px;color:#94a3b8;margin-top:6px;">
+        保护 Kill Switch、单币平仓、一键清仓与回放接口，仅缓存在当前浏览器 sessionStorage。
+      </div>
+      <input id="auth-input" type="password" class="modal-input mono" placeholder="输入 PUMP_AEGIS_API_TOKEN (未设置时可留空)" />
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+        <button onclick="closeModal('auth-modal')" class="btn">取消</button>
+        <button onclick="saveAuthToken()" class="btn btn-omega">保存口令</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLATTEN MODAL -->
+  <div id="flatten-modal" class="modal-backdrop hidden">
+    <div class="omega-panel modal-card" style="border-color:rgba(255,42,95,0.75)">
+      <div class="mono" style="font-size:14px;font-weight:800;color:#fda4af">⚠ 紧急一键清仓确认 (FLATTEN ALL)</div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:6px;">
+        此操作将向后端发送 <strong style="color:#fda4af">POST /api/flatten</strong>，以 5x Jito 紧急高优 Tip 市价清空全部活跃持仓。
+      </div>
+      <input id="flatten-input" type="text" class="modal-input mono" style="border-color:rgba(255,42,95,0.6);color:#fecdd3" placeholder="请输入 FLATTEN 确认" />
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+        <button onclick="closeModal('flatten-modal')" class="btn">取消</button>
+        <button onclick="confirmFlatten()" class="btn btn-danger-solid">确认清仓</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden mono"></div>
 
   <script>
-    const state = {
-      filter: "HUMAN",
-      signals: [],
-      positions: [],
-      gates: [],
-      status: null,
+    // =========================================================================
+    // 1. STATE & AUTH HELPERS
+    // =========================================================================
+    const AURAS = {
+      emerald: { c1: '#00ffa3', c2: '#00e5ff', c1Rgb: '0,255,163', c2Rgb: '0,229,255' },
+      quantum: { c1: '#c084fc', c2: '#38bdf8', c1Rgb: '192,132,252', c2Rgb: '56,189,248' },
+      solar:   { c1: '#ffb800', c2: '#ff6b00', c1Rgb: '255,184,0', c2Rgb: '255,107,0' }
     };
+    let currentAura = AURAS.emerald;
+    let killSwitchActive = false;
+    let liveMoonbagMint = null;
+    let liveGateTotal = 0;
+
+    function getAuthHeaders() {
+      const tok = sessionStorage.getItem('aegis_api_token') || '';
+      return tok ? { 'X-Aegis-Token': tok } : {};
+    }
+    function refreshAuthLabel() {
+      const has = !!(sessionStorage.getItem('aegis_api_token') || '');
+      document.getElementById('auth-label').textContent = has ? '已授权 ✓' : '口令';
+    }
+    refreshAuthLabel();
+
+    function saveAuthToken() {
+      const v = document.getElementById('auth-input').value.trim();
+      if (v) sessionStorage.setItem('aegis_api_token', v);
+      else sessionStorage.removeItem('aegis_api_token');
+      refreshAuthLabel();
+      closeModal('auth-modal');
+      toast(v ? '🔑 X-Aegis-Token 已保存至当前会话' : '已清除本地口令');
+    }
+
+    function setAura(name) {
+      document.body.setAttribute('data-aura', name);
+      currentAura = AURAS[name] || AURAS.emerald;
+      toast('✨ 全息光效已切换：' + name.toUpperCase());
+    }
 
     function esc(v) {
-      return String(v ?? "").replace(/[&<>"']/g, (c) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[c]));
+      return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
     }
-
-    function controlHeaders() {
-      const tok = localStorage.getItem("pump_aegis_token") || "";
-      return tok ? { "X-Aegis-Token": tok } : {};
-    }
-
     function shortMint(m) {
-      if (!m || m.length < 14) return m || "-";
-      return m.slice(0, 6) + "…" + m.slice(-6);
+      if (!m) return '--';
+      return m.length > 12 ? m.slice(0, 6) + '...' + m.slice(-4) : m;
+    }
+    function tokenLabel(sym, mint) {
+      return sym ? ('$' + sym) : shortMint(mint);
     }
 
-    function renderStatus(st) {
-      if (!st) return;
-      state.status = st;
-      document.getElementById("mEvents").textContent = (st.processed_events || 0).toLocaleString();
-      document.getElementById("mPools").textContent = `内存活跃池: ${st.active_pools_in_ram || 0}`;
+    // Mouse 3D tilt on KPI cards
+    document.querySelectorAll('.holo-card').forEach(card => {
+      card.addEventListener('mousemove', e => {
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width;
+        const y = (e.clientY - r.top) / r.height;
+        card.style.transform = `perspective(700px) rotateX(${(0.5 - y) * 9}deg) rotateY(${(x - 0.5) * 9}deg) translateY(-2px)`;
+        card.style.setProperty('--mx', (x * 100) + '%');
+        card.style.setProperty('--my', (y * 100) + '%');
+      });
+      card.addEventListener('mouseleave', () => { card.style.transform = ''; });
+    });
 
-      const sc = st.signal_counts || {};
-      document.getElementById("mSignals").textContent = `${sc.S1 || 0} / ${sc.S2 || 0} / ${sc.S3 || 0} / ${sc.GRAD_WATCH || 0}`;
-
-      const sh = st.shadow_trading || {};
-      document.getElementById("mShadowPf").textContent = `PF ${(sh.profit_factor || 0).toFixed(2)}`;
-      document.getElementById("mShadowWr").textContent = `${sh.closed_trades || 0} 笔成交 · 胜率 ${(sh.win_rate_pct || 0).toFixed(1)}%`;
-
-      const ev = sh.mean_ev_pct || 0;
-      const evEl = document.getElementById("mMeanEv");
-      evEl.textContent = `${ev >= 0 ? "+" : ""}${ev.toFixed(2)}%`;
-      evEl.className = "metric-val num " + (ev >= 0 ? "pnl-pos" : "pnl-neg");
-      const nsol = sh.total_net_sol || 0;
-      document.getElementById("mNetSol").textContent = `累计净收益: ${nsol >= 0 ? "+" : ""}${nsol.toFixed(4)} SOL`;
-
-      const rep = st.reputation || {};
-      document.getElementById("mWatchlist").textContent = ((rep.blacklist_burner_wallets || 0) + (rep.serial_rugger_wallets || 0)).toLocaleString();
-      document.getElementById("mWatchSub").textContent = `换壳黑号 ${rep.blacklist_burner_wallets || 0} · 惯犯 ${rep.serial_rugger_wallets || 0}`;
-
-      const lg = st.lethal_gates || {};
-      const evalTot = Math.max(1, lg.evaluated_tokens || 0);
-      document.getElementById("evalCountLabel").textContent = `已评估 ${lg.evaluated_tokens || 0} 币`;
-
-      const mapGates = [
-        ["L1", lg.blocked_L1_factory_dev || 0],
-        ["L1b", lg.blocked_L1b_burner_bridge || 0],
-        ["L2", lg.blocked_L2_stealth_spl || 0],
-        ["L3", lg.blocked_L3_rugger_cabal || 0],
-        ["L4", lg.blocked_L4_mid_bleed || 0],
-        ["L5", lg.blocked_L5_fake_wash || 0],
-      ];
-      for (const [k, v] of mapGates) {
-        document.getElementById("g" + k).textContent = v;
-        document.getElementById("bar" + k).style.width = Math.min(100, (v / evalTot) * 100).toFixed(1) + "%";
+    // =========================================================================
+    // 2. WEB AUDIO SYNTH SOUNDSCAPE
+    // =========================================================================
+    let audioOn = false, actx = null;
+    function ensureAudio() {
+      if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+      if (actx && actx.state === 'suspended') actx.resume();
+    }
+    function sfx(type) {
+      if (!audioOn) return;
+      ensureAudio();
+      if (!actx) return;
+      const now = actx.currentTime;
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.connect(g); g.connect(actx.destination);
+      if (type === 'zap') {
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(320, now); o.frequency.exponentialRampToValueAtTime(55, now + 0.1);
+        g.gain.setValueAtTime(0.05, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        o.start(now); o.stop(now + 0.11);
+      } else if (type === 'nova') {
+        [523.25, 659.25, 1046.5].forEach((freq, i) => {
+          const ox = actx.createOscillator(), gx = actx.createGain();
+          ox.type = 'sine'; ox.frequency.setValueAtTime(freq, now + i * 0.04);
+          gx.gain.setValueAtTime(0.06, now + i * 0.04); gx.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+          ox.connect(gx); gx.connect(actx.destination); ox.start(now + i * 0.04); ox.stop(now + 0.42);
+        });
+      } else if (type === 'rocket') {
+        o.type = 'triangle'; o.frequency.setValueAtTime(260, now); o.frequency.exponentialRampToValueAtTime(1480, now + 0.55);
+        g.gain.setValueAtTime(0.08, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+        o.start(now); o.stop(now + 0.62);
+      } else if (type === 'kill') {
+        o.type = 'square'; o.frequency.setValueAtTime(160, now); o.frequency.setValueAtTime(110, now + 0.14);
+        g.gain.setValueAtTime(0.07, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        o.start(now); o.stop(now + 0.32);
       }
+    }
+    function toggleAudio() {
+      audioOn = !audioOn;
+      const b = document.getElementById('btn-audio');
+      b.textContent = audioOn ? '🔊 音效开' : '🔇 音效';
+      if (audioOn) sfx('nova');
+    }
 
-      const pill = document.getElementById("healthPill");
-      const hText = document.getElementById("healthText");
-      const health = st.stream_health || {};
-      if (health.entries_halted) {
-        pill.className = "health-pill halted";
-        hText.textContent = `断流熔断挂起新开仓 (${Math.round(health.heartbeat_lag_ms || 0)} ms) · 备用 RPC 止损护航中`;
-      } else {
-        pill.className = "health-pill";
-        hText.textContent = `流式心跳正常 · ${Math.round(health.heartbeat_lag_ms || 0)} ms`;
+    // =========================================================================
+    // 3. 3D WARP-HORIZON BACKGROUND CANVAS
+    // =========================================================================
+    const bgCanvas = document.getElementById('warp-bg'), bgCtx = bgCanvas.getContext('2d');
+    let bgW = 0, bgH = 0;
+    const warpStars = Array.from({ length: 70 }, () => ({ x:(Math.random()-0.5)*2, y:(Math.random()-0.5)*2, z:Math.random()*1.6+0.2 }));
+    function resizeBg() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      bgW = window.innerWidth; bgH = window.innerHeight;
+      bgCanvas.width = bgW * dpr; bgCanvas.height = bgH * dpr;
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeBg(); window.addEventListener('resize', resizeBg);
+
+    function drawWarpBg(t) {
+      bgCtx.clearRect(0, 0, bgW, bgH);
+      const g1 = bgCtx.createRadialGradient(bgW*0.25, bgH*0.12, 10, bgW*0.25, bgH*0.12, bgW*0.55);
+      g1.addColorStop(0, `rgba(${currentAura.c2Rgb}, 0.13)`); g1.addColorStop(1, 'transparent');
+      bgCtx.fillStyle = g1; bgCtx.fillRect(0, 0, bgW, bgH);
+
+      const g2 = bgCtx.createRadialGradient(bgW*0.82, bgH*0.85, 10, bgW*0.82, bgH*0.85, bgW*0.5);
+      g2.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.10)`); g2.addColorStop(1, 'transparent');
+      bgCtx.fillStyle = g2; bgCtx.fillRect(0, 0, bgW, bgH);
+
+      const horizonY = bgH * 0.62;
+      bgCtx.strokeStyle = `rgba(${currentAura.c2Rgb}, 0.10)`; bgCtx.lineWidth = 1;
+      for (let i = -18; i <= 18; i++) {
+        bgCtx.beginPath(); bgCtx.moveTo(bgW*0.5 + i*36, horizonY); bgCtx.lineTo(bgW*0.5 + i*190, bgH); bgCtx.stroke();
+      }
+      const speedZ = (t * 0.00045) % 1;
+      for (let r = 0; r < 10; r++) {
+        const prog = Math.pow((r + speedZ) / 10, 2.1);
+        const y = horizonY + prog * (bgH - horizonY);
+        bgCtx.strokeStyle = `rgba(${currentAura.c1Rgb}, ${0.03 + prog * 0.11})`;
+        bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(bgW, y); bgCtx.stroke();
+      }
+      for (const s of warpStars) {
+        s.z -= 0.0022;
+        if (s.z <= 0.08) { s.x=(Math.random()-0.5)*2; s.y=(Math.random()-0.5)*2; s.z=1.8; }
+        const sx = bgW*0.5 + (s.x/s.z)*(bgW*0.45), sy = bgH*0.42 + (s.y/s.z)*(bgH*0.45);
+        bgCtx.fillStyle = `rgba(${currentAura.c2Rgb}, ${Math.min(0.6, (1.8-s.z)*0.38)})`;
+        bgCtx.beginPath(); bgCtx.arc(sx, sy, Math.max(0.5, (1.8-s.z)*1.1), 0, Math.PI*2); bgCtx.fill();
       }
     }
 
-    function renderSignals() {
-      const box = document.getElementById("signalContainer");
-      const filtered = state.signals.filter((s) => {
-        if (state.filter === "ALL") return true;
-        return (s.target_channels || []).includes(state.filter);
+    // =========================================================================
+    // 4. 3D GYROSCOPIC 6-RING LASER SHIELD + SPINNING CRYSTAL CORE
+    // =========================================================================
+    const sCanvas = document.getElementById('shield3d-canvas'), sCtx = sCanvas.getContext('2d');
+    let sW = 0, sH = 0, sCx = 0, sCy = 0, sR = 140;
+    const CORE_VERTS = [
+      [0,1.35,0],[0,-1.35,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],
+      [0.7,0.7,0.7],[-0.7,0.7,0.7],[0.7,0.7,-0.7],[-0.7,0.7,-0.7],
+      [0.7,-0.7,0.7],[-0.7,-0.7,0.7],[0.7,-0.7,-0.7],[-0.7,-0.7,-0.7]
+    ];
+    const CORE_EDGES = [
+      [0,6],[0,7],[0,8],[0,9],[1,10],[1,11],[1,12],[1,13],
+      [6,7],[7,9],[9,8],[8,6],[10,11],[11,13],[13,12],[12,10],
+      [6,10],[7,11],[8,12],[9,13],[2,6],[2,8],[2,10],[2,12],[3,7],[3,9],[3,11],[3,13]
+    ];
+    const RINGS = [
+      { id:'L1',  code:'L1_FACTORY_DEV',   color:'#ff2a5f', r:0.98, tiltX:0.96, tiltY:0.14, speed:0.4 },
+      { id:'L1b', code:'L1B_BURNER_BRIDGE',color:'#ff4d6d', r:0.85, tiltX:1.04, tiltY:-0.18,speed:-0.65 },
+      { id:'L2',  code:'L2_STEALTH_SPL',   color:'#ffb800', r:0.72, tiltX:0.90, tiltY:0.22, speed:0.55 },
+      { id:'L3',  code:'L3_RUGGER_CABAL',  color:'#fb923c', r:0.59, tiltX:1.08, tiltY:-0.12,speed:-0.5 },
+      { id:'L4',  code:'L4_MID_BLEED',     color:'#00e5ff', r:0.46, tiltX:0.94, tiltY:0.16, speed:0.75 },
+      { id:'L5',  code:'L5_FAKE_WASH',     color:'#a855f7', r:0.34, tiltX:1.02, tiltY:-0.20,speed:-0.85 }
+    ];
+    const GATE_CODE_TO_IDX = {
+      L1_FACTORY_DEV: 0, L1B_BURNER_BRIDGE: 1, L2_STEALTH_SPL: 2,
+      L3_RUGGER_CABAL: 3, L4_MID_BLEED: 4, L5_FAKE_WASH: 5
+    };
+    const missiles = [], arcs = [], sparks = [], ringsWave = [];
+
+    function resizeShield() {
+      const rect = sCanvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      sW = rect.width; sH = rect.height;
+      sCanvas.width = sW * dpr; sCanvas.height = sH * dpr;
+      sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sCx = sW * 0.53; sCy = sH * 0.52; sR = Math.min(sW * 0.43, sH * 0.48);
+    }
+    resizeShield(); window.addEventListener('resize', resizeShield);
+
+    sCanvas.addEventListener('click', e => {
+      const rect = sCanvas.getBoundingClientRect();
+      const angle = Math.atan2(((e.clientY - rect.top) - sCy) / 0.56, (e.clientX - rect.left) - sCx);
+      spawnMissile(Math.random() < 0.35 ? 'alpha' : 'rug', null, null, angle, true);
+    });
+
+    function spawnMissile(type = 'rug', name = null, gateIdx = null, customAngle = null, isSim = false) {
+      const isAlpha = type === 'alpha';
+      const angle = customAngle !== null ? customAngle : Math.random() * Math.PI * 2;
+      const gIdx = gateIdx !== null ? gateIdx : Math.floor(Math.random() * 6);
+      const demoRugs = ['$PEPE69','$TRUMPX','$DOGEAI','$RUGCAT','$BONK2'];
+      const demoAlphas = ['$HYPER','$NEKO','$AURA','$QUANT'];
+      missiles.push({
+        isAlpha, isSim, angle, dist: 1.38,
+        speed: isAlpha ? 0.0155 : (0.0135 + Math.random() * 0.007),
+        stopDist: isAlpha ? 0.05 : RINGS[gIdx].r,
+        ring: RINGS[gIdx],
+        name: name || (isAlpha ? demoAlphas[Math.floor(Math.random()*demoAlphas.length)] : demoRugs[Math.floor(Math.random()*demoRugs.length)]),
+        trail: []
+      });
+    }
+
+    function pushCombatLog(html) {
+      const el = document.getElementById('combat-log');
+      const d = document.createElement('div'); d.innerHTML = html;
+      el.prepend(d.firstElementChild);
+      while (el.children.length > 4) el.lastElementChild.remove();
+    }
+
+    function microShake() {
+      const st = document.getElementById('radar-stage');
+      st.classList.remove('shake-hit'); void st.offsetWidth; st.classList.add('shake-hit');
+    }
+
+    function projectRingPoint(rad, angle, tiltX, tiltY) {
+      const x0 = Math.cos(angle) * rad, y0 = Math.sin(angle) * rad;
+      const y1 = y0 * Math.cos(tiltX), z1 = y0 * Math.sin(tiltX);
+      const x2 = x0 * Math.cos(tiltY) + z1 * Math.sin(tiltY);
+      const z2 = -x0 * Math.sin(tiltY) + z1 * Math.cos(tiltY);
+      const p = 520 / (520 + z2);
+      return { x: sCx + x2 * p, y: sCy + y1 * p, z: z2, scale: p };
+    }
+
+    function drawLightningArc(x1, y1, x2, y2, color, alpha) {
+      sCtx.save(); sCtx.strokeStyle = color; sCtx.globalAlpha = alpha;
+      sCtx.lineWidth = 2.2; sCtx.shadowBlur = 16; sCtx.shadowColor = color;
+      sCtx.beginPath(); sCtx.moveTo(x1, y1);
+      for (let i = 1; i < 6; i++) {
+        const k = i / 6;
+        sCtx.lineTo(x1 + (x2-x1)*k + (Math.random()-0.5)*18, y1 + (y2-y1)*k + (Math.random()-0.5)*18);
+      }
+      sCtx.lineTo(x2, y2); sCtx.stroke(); sCtx.restore();
+    }
+
+    function drawShield3D(t) {
+      sCtx.clearRect(0, 0, sW, sH);
+      const sec = t * 0.001;
+      const halo = sCtx.createRadialGradient(sCx, sCy, 4, sCx, sCy, sR * 1.15);
+      halo.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.26)`);
+      halo.addColorStop(0.35, `rgba(${currentAura.c2Rgb}, 0.08)`);
+      halo.addColorStop(1, 'transparent');
+      sCtx.fillStyle = halo; sCtx.beginPath(); sCtx.arc(sCx, sCy, sR * 1.15, 0, Math.PI*2); sCtx.fill();
+
+      RINGS.forEach((rg, idx) => {
+        const rad = sR * rg.r, rot = sec * rg.speed, dTiltX = rg.tiltX + Math.sin(sec*0.6 + idx)*0.06;
+        sCtx.save();
+        sCtx.strokeStyle = rg.color + (idx === 1 ? 'aa' : '66');
+        sCtx.lineWidth = idx === 1 ? 2.0 : 1.25;
+        sCtx.beginPath();
+        for (let i = 0; i <= 64; i++) {
+          const pt = projectRingPoint(rad, (i/64)*Math.PI*2 + rot, dTiltX, rg.tiltY);
+          if (i === 0) sCtx.moveTo(pt.x, pt.y); else sCtx.lineTo(pt.x, pt.y);
+        }
+        sCtx.stroke();
+        const sp = projectRingPoint(rad, rot*2.2 + idx*1.1, dTiltX, rg.tiltY);
+        sCtx.fillStyle = rg.color; sCtx.shadowBlur = 12; sCtx.shadowColor = rg.color;
+        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.7*sp.scale, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+        const tp = projectRingPoint(rad, 0.15, dTiltX, rg.tiltY);
+        sCtx.fillStyle = rg.color; sCtx.font = '700 9px ui-monospace, monospace'; sCtx.fillText(rg.id, tp.x + 4, tp.y - 3);
+        sCtx.restore();
       });
 
-      if (filtered.length === 0) {
-        box.innerHTML = `<div class="empty-box"><p>当前筛选通道暂无信号。可切换顶部筛选标签或点击「回放盲测样本流」观察实时信号流。</p></div>`;
+      const cScale = sR * 0.16 * (1 + Math.sin(sec * 3.5) * 0.06);
+      const ry = sec * 1.15, rx = Math.sin(sec * 0.7) * 0.45;
+      const pVerts = CORE_VERTS.map(([vx, vy, vz]) => {
+        const x1 = vx*Math.cos(ry) - vz*Math.sin(ry), z1 = vx*Math.sin(ry) + vz*Math.cos(ry);
+        const y2 = vy*Math.cos(rx) - z1*Math.sin(rx), z2 = vy*Math.sin(rx) + z1*Math.cos(rx);
+        const p = 320 / (320 + z2 * cScale);
+        return { x: sCx + x1*cScale*p, y: sCy + y2*cScale*p };
+      });
+      sCtx.save(); sCtx.strokeStyle = currentAura.c1; sCtx.lineWidth = 1.4; sCtx.shadowBlur = 14; sCtx.shadowColor = currentAura.c1;
+      sCtx.beginPath(); CORE_EDGES.forEach(([a, b]) => { sCtx.moveTo(pVerts[a].x, pVerts[a].y); sCtx.lineTo(pVerts[b].x, pVerts[b].y); }); sCtx.stroke(); sCtx.restore();
+      sCtx.fillStyle = '#fff'; sCtx.shadowBlur = 20; sCtx.shadowColor = currentAura.c1;
+      sCtx.beginPath(); sCtx.arc(sCx, sCy, 4.4, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+
+      for (let i = missiles.length - 1; i >= 0; i--) {
+        const m = missiles[i]; m.dist -= m.speed;
+        const pt = projectRingPoint(sR * m.dist, m.angle, 0.98, 0.08);
+        m.trail.push(pt); if (m.trail.length > 12) m.trail.shift();
+        for (let k = 0; k < m.trail.length; k++) {
+          const al = (k + 1) / m.trail.length;
+          sCtx.fillStyle = m.isAlpha ? `rgba(${currentAura.c1Rgb},${al*0.85})` : `rgba(255,42,95,${al*0.72})`;
+          sCtx.beginPath(); sCtx.arc(m.trail[k].x, m.trail[k].y, (m.isAlpha?3.8:2.6)*al, 0, Math.PI*2); sCtx.fill();
+        }
+        sCtx.fillStyle = m.isAlpha ? '#fff' : '#ff4d79';
+        sCtx.shadowBlur = 16; sCtx.shadowColor = m.isAlpha ? currentAura.c1 : '#ff2a5f';
+        sCtx.beginPath(); sCtx.arc(pt.x, pt.y, m.isAlpha?4.6:3.1, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+
+        if (m.dist <= m.stopDist) {
+          if (m.isAlpha) {
+            ringsWave.push({ x:sCx, y:sCy, r:10, max:sR*1.18, color:currentAura.c1, alpha:1 });
+            ringsWave.push({ x:sCx, y:sCy, r:4, max:sR*0.85, color:currentAura.c2, alpha:0.9 });
+            for (let k = 0; k < 20; k++) {
+              const a = Math.random()*Math.PI*2, sp = 1.5 + Math.random()*4.2;
+              sparks.push({ x:sCx, y:sCy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, color:k%2?currentAura.c1:currentAura.c2 });
+            }
+            sfx('nova');
+            pushCombatLog(`<div style="padding:2px 7px;border-radius:6px;background:rgba(6,78,59,0.85);border:1px solid rgba(0,255,163,0.65);color:#a7f3d0">✦ ALPHA 穿透 ${esc(m.name)} → 点火</div>`);
+          } else {
+            arcs.push({ x1:sCx, y1:sCy, x2:pt.x, y2:pt.y, color:m.ring.color, alpha:1 });
+            ringsWave.push({ x:pt.x, y:pt.y, r:3, max:34, color:m.ring.color, alpha:0.95 });
+            for (let k = 0; k < 16; k++) {
+              const a = Math.random()*Math.PI*2, sp = 1.0 + Math.random()*3.4;
+              sparks.push({ x:pt.x, y:pt.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, color:m.ring.color, tag:k===0?`✕ ${m.ring.id}`:null });
+            }
+            sfx('zap');
+            pushCombatLog(`<div style="padding:2px 7px;border-radius:6px;background:rgba(76,5,25,0.85);border:1px solid rgba(255,42,95,0.55);color:#fecdd3">⚡ ${m.ring.id} 击碎 ${esc(m.name)}</div>`);
+          }
+          missiles.splice(i, 1);
+        }
+      }
+
+      for (let i = arcs.length - 1; i >= 0; i--) {
+        drawLightningArc(arcs[i].x1, arcs[i].y1, arcs[i].x2, arcs[i].y2, arcs[i].color, arcs[i].alpha);
+        arcs[i].alpha -= 0.085; if (arcs[i].alpha <= 0) arcs.splice(i, 1);
+      }
+      for (let i = ringsWave.length - 1; i >= 0; i--) {
+        const rw = ringsWave[i]; rw.r += (rw.max - rw.r)*0.14 + 1.8; rw.alpha -= 0.032;
+        if (rw.alpha <= 0) { ringsWave.splice(i, 1); continue; }
+        sCtx.save(); sCtx.strokeStyle = rw.color; sCtx.globalAlpha = rw.alpha; sCtx.lineWidth = 2.3;
+        sCtx.beginPath(); sCtx.ellipse(rw.x, rw.y, rw.r, rw.r*0.58, 0, 0, Math.PI*2); sCtx.stroke(); sCtx.restore();
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i]; sp.x += sp.vx; sp.y += sp.vy; sp.vx *= 0.96; sp.vy *= 0.96; sp.life -= 0.03;
+        if (sp.life <= 0) { sparks.splice(i, 1); continue; }
+        sCtx.save(); sCtx.globalAlpha = sp.life; sCtx.fillStyle = sp.color;
+        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.2*sp.life, 0, Math.PI*2); sCtx.fill();
+        if (sp.tag) { sCtx.font = '800 10px ui-monospace, monospace'; sCtx.fillText(sp.tag, sp.x + 6, sp.y - 4); }
+        sCtx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 5. MOONBAG COMET CANVAS (Live Outer Moonbag or Showcase Curve)
+    // =========================================================================
+    const mCanvas = document.getElementById('moon-canvas'), mCtx = mCanvas.getContext('2d');
+    let mW = 0, mH = 0, moonProg = 1, moonTargetMax = 23;
+    let moonSeries = [1.0,1.18,1.38,1.54,2.05,1.82,2.55,3.4,4.3,3.85,5.4,7.1,6.4,8.9,11.4,10.2,13.1,15.6,14.5,17.2,18.7,19.52];
+    const exhaustSparks = [];
+
+    function resizeMoon() {
+      const rect = mCanvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      mW = rect.width; mH = rect.height;
+      mCanvas.width = mW * dpr; mCanvas.height = mH * dpr;
+      mCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeMoon(); window.addEventListener('resize', resizeMoon);
+
+    function drawMoon(t) {
+      mCtx.clearRect(0, 0, mW, mH);
+      const padL = 14, padR = 46, padT = 34, padB = 20, plotW = mW - padL - padR, plotH = mH - padT - padB;
+      const levels = moonTargetMax > 26 ? [1.5, 10, 20, 30] : [1.5, 5, 10, 15, 20];
+      levels.forEach(val => {
+        const y = padT + plotH * (1 - val / moonTargetMax);
+        mCtx.strokeStyle = val === 1.5 ? 'rgba(0,229,255,0.45)' : 'rgba(148,163,184,0.12)';
+        mCtx.setLineDash(val === 1.5 ? [4,4] : []);
+        mCtx.beginPath(); mCtx.moveTo(padL, y); mCtx.lineTo(mW - padR, y); mCtx.stroke();
+        mCtx.setLineDash([]);
+        mCtx.fillStyle = val === 1.5 ? '#00e5ff' : '#64748b';
+        mCtx.font = '700 9px ui-monospace, monospace'; mCtx.fillText(val + 'x', mW - padR + 6, y + 3);
+      });
+
+      const count = Math.max(2, Math.floor(moonSeries.length * moonProg));
+      const pts = [], flPts = []; let peak = 1;
+      for (let i = 0; i < count; i++) {
+        let v = moonSeries[i];
+        if (i === count - 1 && moonProg >= 1) v += Math.sin(t * 0.0045) * 0.18;
+        if (v > peak) peak = v;
+        const x = padL + (i / (moonSeries.length - 1)) * plotW;
+        const y = padT + plotH * (1 - Math.min(moonTargetMax, v) / moonTargetMax);
+        pts.push({ x, y, v });
+        const fv = peak >= 1.5 ? peak * 0.78 : 0.75;
+        flPts.push({ x, y: padT + plotH * (1 - fv / moonTargetMax) });
+        const barH = Math.min(plotH * 0.25, (v / moonTargetMax) * plotH * 0.28);
+        mCtx.fillStyle = `rgba(${currentAura.c1Rgb}, 0.12)`;
+        mCtx.fillRect(x - 2, mH - padB - barH, 4, barH);
+      }
+
+      mCtx.beginPath();
+      pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y));
+      for (let i = flPts.length - 1; i >= 0; i--) mCtx.lineTo(flPts[i].x, flPts[i].y);
+      mCtx.closePath();
+      const grad = mCtx.createLinearGradient(0, padT, 0, mH - padB);
+      grad.addColorStop(0, 'rgba(255,184,0,0.28)'); grad.addColorStop(1, `rgba(${currentAura.c1Rgb},0.03)`);
+      mCtx.fillStyle = grad; mCtx.fill();
+
+      mCtx.strokeStyle = 'rgba(255,184,0,0.82)'; mCtx.lineWidth = 1.5; mCtx.setLineDash([5,4]);
+      mCtx.beginPath(); flPts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y)); mCtx.stroke(); mCtx.setLineDash([]);
+
+      const lg = mCtx.createLinearGradient(padL, 0, mW - padR, 0);
+      lg.addColorStop(0, currentAura.c2); lg.addColorStop(0.5, currentAura.c1); lg.addColorStop(1, '#ffb800');
+      mCtx.strokeStyle = lg; mCtx.lineWidth = 3; mCtx.shadowBlur = 18; mCtx.shadowColor = '#ffb800';
+      mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y)); mCtx.stroke(); mCtx.shadowBlur = 0;
+
+      const tip = pts[pts.length - 1];
+      if (Math.random() < 0.55) exhaustSparks.push({ x:tip.x, y:tip.y, vx:-0.8-Math.random()*1.8, vy:(Math.random()-0.5)*1.6, life:1 });
+      for (let i = exhaustSparks.length - 1; i >= 0; i--) {
+        const es = exhaustSparks[i]; es.x += es.vx; es.y += es.vy; es.life -= 0.05;
+        if (es.life <= 0) { exhaustSparks.splice(i, 1); continue; }
+        mCtx.fillStyle = `rgba(255,209,102,${es.life})`;
+        mCtx.beginPath(); mCtx.arc(es.x, es.y, 1.8*es.life, 0, Math.PI*2); mCtx.fill();
+      }
+      mCtx.fillStyle = '#fffbeb'; mCtx.shadowBlur = 20; mCtx.shadowColor = '#ffb800';
+      mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 4.8, 0, Math.PI*2); mCtx.fill(); mCtx.shadowBlur = 0;
+
+      const curStr = tip.v.toFixed(2) + 'x', flrStr = (peak * 0.78).toFixed(2) + 'x';
+      document.getElementById('moon-mult').textContent = curStr;
+      document.getElementById('moon-floor').textContent = '止盈防线 ' + flrStr;
+      document.getElementById('moon-ath-pill').textContent = 'ATH ' + peak.toFixed(2) + 'x';
+      document.getElementById('kpi-moon').textContent = curStr;
+      document.getElementById('kpi-moon-pct').textContent = '+' + Math.round((tip.v - 1)*100).toLocaleString() + '%';
+      document.getElementById('kpi-floor').textContent = flrStr;
+    }
+
+    // 60fps Master Loop
+    let lastAmbient = 0, frames = 0, lastFps = performance.now();
+    function loop(now) {
+      drawWarpBg(now); drawShield3D(now); drawMoon(now);
+      if (now - lastAmbient > 1600 && missiles.length < 3) {
+        spawnMissile('rug', null, null, null, true);
+        lastAmbient = now;
+      }
+      if (moonProg < 1) moonProg = Math.min(1, moonProg + 0.009);
+      frames++;
+      if (now - lastFps >= 1000) {
+        document.getElementById('fps-badge').textContent = frames + ' FPS';
+        frames = 0; lastFps = now;
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    // =========================================================================
+    // 6. REAL BACKEND DATA RENDERERS (STATUS / LIVE / SIGNALS / POSITIONS / GATES / ATTR)
+    // =========================================================================
+    function renderSignalCard(sig, animate = false) {
+      const sym = tokenLabel(sig.token_symbol, sig.mint);
+      const isGrad = sig.structure === 'GRAD_WATCH';
+      const badgeCls = isGrad ? 'badge-cyan' : (sig.structure === 'S2' ? 'badge-emerald' : 'badge-violet');
+      const vwapRatio = sig.live_vwap_sol_per_m > 0 ? (sig.signal_price_sol_per_m / sig.live_vwap_sol_per_m).toFixed(2) + 'x' : '--';
+      const mint = sig.mint || '';
+      return `
+        <div class="sub-card ${animate ? 'pop-in' : ''}" style="border-color:${isGrad ? 'rgba(0,229,255,0.45)' : 'rgba(0,255,163,0.42)'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${badgeCls} mono">${esc(sig.branch || sig.structure)}</span>
+              <strong style="color:#fff;font-size:13px">${esc(sym)}</strong>
+              ${sig.token_name ? `<span style="font-size:11px;color:#94a3b8">${esc(sig.token_name)}</span>` : ''}
+            </div>
+            <span class="mono" style="font-size:10px;color:#6ee7b7">Slot #${sig.slot || '--'}</span>
+          </div>
+          <div class="mini-grid-4 mono">
+            <div class="mini-cell"><div class="lbl">曲线</div><div class="val" style="color:#67e8f9">${Number(sig.curve_pct||0).toFixed(1)}%</div></div>
+            <div class="mini-cell"><div class="lbl">VWAP比</div><div class="val" style="color:#6ee7b7">${vwapRatio}</div></div>
+            <div class="mini-cell"><div class="lbl">S01未出</div><div class="val" style="color:#fcd34d">${Number(sig.s01_unexited_pct||0).toFixed(1)}%</div></div>
+            <div class="mini-cell"><div class="lbl">纯度</div><div class="val" style="color:#a7f3d0">${Number(sig.live_purity_score||0).toFixed(0)}</div></div>
+          </div>
+          <div class="mono" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;">
+            <button onclick="copyCA('${esc(mint)}')" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-family:inherit;font-size:10px;">📋 ${esc(shortMint(mint))}</button>
+            <div style="display:flex;gap:5px;">
+              <a class="chip-link" target="_blank" rel="noopener" href="https://gmgn.ai/sol/token/${encodeURIComponent(mint)}">GMGN</a>
+              <a class="chip-link" target="_blank" rel="noopener" href="https://axiom.trade/t/${encodeURIComponent(mint)}">Axiom</a>
+              <a class="chip-link" target="_blank" rel="noopener" href="https://pump.fun/coin/${encodeURIComponent(mint)}">Pump</a>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderSignalsList(signals) {
+      const el = document.getElementById('signal-feed');
+      if (!signals || !signals.length) return;
+      el.innerHTML = signals.slice(0, 25).map(s => renderSignalCard(s, false)).join('');
+    }
+
+    function renderActivePositions(active) {
+      const el = document.getElementById('active-positions-list');
+      document.getElementById('active-count-badge').textContent = (active?.length || 0) + ' ACTIVE';
+      if (!active || !active.length) {
+        el.innerHTML = `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:28px 12px;font-size:11px;">当前无活跃持仓 · 0ms 内部人偷卖锁存就绪</div>`;
+        liveMoonbagMint = null;
         return;
       }
-
-      box.innerHTML = filtered.slice(0, 40).map((s) => {
-        const isSprint = s.structure === "S3";
-        const isGradWatch = s.structure === "GRAD_WATCH";
-        const stSafe = esc(s.structure);
-        const mintSafe = esc(s.mint);
-        const mintUrl = encodeURIComponent(String(s.mint || ""));
-        const mm = s.mm_syndicate_badge ? `<span class="mm-badge">${esc(s.mm_syndicate_badge)}</span>` : "";
-        const net10 = Number(s.net10s_sol) || 0;
-        const net10Fmt = `${net10 >= 0 ? "+" : ""}${net10.toFixed(2)} SOL`;
-        let gradBanner = "";
-        if (isGradWatch) {
-          if (s.branch === "GRAD_94_DANGER_EXIT_100") {
-            gradBanner = `<div class="grad-banner grad-danger">92%-96% 毕业危险抢跑预警：已持仓建议 100% 抢跑清仓，严禁高位裸追或格局外盘（团伙持仓 ${(Number(s.cabal_hold_pct) || 0).toFixed(1)}%）</div>`;
-          } else if (s.branch === "GRAD_94_HEALTHY_60_40") {
-            gradBanner = `<div class="grad-banner grad-healthy">92%-96% 毕业白名单观察卡（抽六留四）：禁止内盘盲追；已持仓先卖 60% 锁利，留 40% 博外盘 &gt;=1.5x 无上限移动止盈（底部换手 ${((Number(s.early_float_turnover) || 0) * 100).toFixed(0)}%）</div>`;
-          } else {
-            gradBanner = `<div class="grad-banner grad-neutral">92%-96% 临近毕业分流观察：中性筹码池，已持仓建议内盘稳健止盈落袋，禁止高位裸追</div>`;
-          }
-        }
-        return `
-          <article class="signal-row">
-            <div class="sig-top">
-              <div class="sig-ident">
-                <span class="struct-badge struct-${stSafe}">${stSafe} · ${esc(s.branch)}</span>
-                <span class="mint-code num" title="${mintSafe}">${mintSafe}</span>
-                ${mm}
-              </div>
-              <div class="sig-links">
-                <span class="num" style="font-size:12px;color:var(--ink-muted)">Slot ${Number(s.slot) || 0} · 开盘 ${Number(s.elapsed_sec) || 0}s</span>
-                <a href="https://pump.fun/coin/${mintUrl}" target="_blank" rel="noreferrer">Pump.fun</a>
-                <a href="https://gmgn.ai/sol/token/${mintUrl}" target="_blank" rel="noreferrer">GMGN</a>
-              </div>
-            </div>
-            ${gradBanner}
-
-            <div class="curve-ruler-wrap">
-              <div class="curve-ruler-labels">
-                <span>联合曲线进度 <strong class="num">${s.curve_pct.toFixed(1)}%</strong> (峰值 <span class="num">${s.peak_curve_pct.toFixed(1)}%</span>)</span>
-                <span>红线刻度: 94% 毕业分流点 (抽六留四 / 危险抢跑)</span>
-              </div>
-              <div class="curve-track">
-                <div class="curve-fill ${isSprint ? "sprint" : ""}" style="width:${Math.min(100, s.curve_pct)}%"></div>
-                <div class="curve-tick-94"></div>
-              </div>
-            </div>
-
-            <div class="sig-grid">
-              <div>
-                <div class="kv-label">10s 共振脉冲</div>
-                <div class="kv-val num">${s.u10s_buyers} 人 / ${net10Fmt}</div>
-              </div>
-              <div>
-                <div class="kv-label">散户分散度</div>
-                <div class="kv-val num">${s.buyer_dispersion.toFixed(2)} (${s.organic_buyers_count} 人)</div>
-              </div>
-              <div>
-                <div class="kv-label">实时纯度分</div>
-                <div class="kv-val num">${s.live_purity_score.toFixed(1)} / 100</div>
-              </div>
-              <div>
-                <div class="kv-label">Slot 0-2 未出清底仓</div>
-                <div class="kv-val num">${s.s01_unexited_pct.toFixed(1)}% (已洗 ${(s.s01_offload_ratio * 100).toFixed(0)}%)</div>
-              </div>
-              <div>
-                <div class="kv-label">信号价 vs VWAP</div>
-                <div class="kv-val num">${s.signal_price_sol_per_m.toFixed(4)} / ${s.live_vwap_sol_per_m.toFixed(4)}</div>
-              </div>
-            </div>
-          </article>
-        `;
-      }).join("");
-    }
-
-    function renderPositions() {
-      const tbody = document.getElementById("posTableBody");
-      if (!state.positions.length) return;
-      tbody.innerHTML = state.positions.slice(0, 18).map((p) => {
-        const pnl = Number(p.realized_pnl_pct) || 0;
-        const cls = pnl > 0 ? "pnl-pos" : "pnl-neg";
-        return `
-          <tr>
-            <td class="num" title="${esc(p.mint)}">${esc(shortMint(p.mint))}</td>
-            <td><strong>${esc(p.structure)}</strong></td>
-            <td>${esc(p.exit_reason || p.state)}</td>
-            <td class="num ${cls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</td>
-          </tr>
-        `;
-      }).join("");
-    }
-
-    function renderGates() {
-      const tbody = document.getElementById("gateTableBody");
-      if (!state.gates.length) return;
-      tbody.innerHTML = state.gates.slice(0, 14).map((g) => `
-        <tr>
-          <td class="num" title="${esc(g.mint)}">${esc(shortMint(g.mint))}</td>
-          <td style="color:var(--hazard-crimson);font-weight:600;">${esc(g.gate)}</td>
-          <td class="num">${(Number(g.curve_pct) || 0).toFixed(1)}%</td>
-          <td style="color:var(--ink-secondary);">${esc(g.detail)}</td>
-        </tr>
-      `).join("");
-    }
-
-    document.querySelectorAll(".seg-tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".seg-tab").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.filter = btn.dataset.filter;
-        renderSignals();
-      });
-    });
-
-    document.getElementById("replayBtn").addEventListener("click", async () => {
-      const btn = document.getElementById("replayBtn");
-      btn.disabled = true;
-      btn.textContent = "盲测流推演中…";
-      try {
-        await fetch("/api/replay-demo?speed_ms=2", { method: "POST", headers: controlHeaders() });
-      } finally {
-        setTimeout(() => {
-          btn.disabled = false;
-          btn.textContent = "回放盲测样本流";
-          fetchSnapshot();
-        }, 1800);
+      // Sync highest outer moonbag into Moonbag Hero panel if present
+      const outer = active.find(p => p.state === 'HOLDING_OUTER_MOONBAG');
+      if (outer && outer.outer_open_price > 0) {
+        liveMoonbagMint = outer.mint;
+        const curP = outer.outer_last_price_sol_per_m || outer.outer_peak_price || outer.outer_open_price;
+        const mult = Math.max(0.1, curP / outer.outer_open_price);
+        const peakM = Math.max(mult, (outer.outer_peak_price || curP) / outer.outer_open_price);
+        document.getElementById('moon-sym').textContent = tokenLabel(outer.token_symbol, outer.mint);
+        document.getElementById('moon-tag').textContent = 'LIVE OUTER 40%';
+        moonTargetMax = Math.max(5, Math.ceil(peakM * 1.25));
+        moonSeries = [1.0, Math.max(1.0, peakM * 0.45), Math.max(1.0, peakM * 0.78), peakM, mult];
       }
-    });
 
-    document.getElementById("reloadBtn").addEventListener("click", async () => {
-      const res = await fetch("/api/reload-config", { method: "POST", headers: controlHeaders() });
-      const data = await res.json();
-      document.getElementById("reloadBtn").textContent = data.reloaded ? "已加载新参数" : "参数已是最新";
-      setTimeout(() => {
-        document.getElementById("reloadBtn").textContent = "热重载策略配置";
-      }, 1500);
-    });
-
-    async function fetchSnapshot() {
-      const [stRes, sigRes, posRes, gateRes] = await Promise.all([
-        fetch("/api/status"),
-        fetch("/api/signals?limit=60"),
-        fetch("/api/positions?limit=30"),
-        fetch("/api/gates?limit=30"),
-      ]);
-      renderStatus(await stRes.json());
-      state.signals = (await sigRes.json()).signals || [];
-      state.positions = (await posRes.json()).closed || [];
-      state.gates = (await gateRes.json()).recent_blocks || [];
-      renderSignals();
-      renderPositions();
-      renderGates();
+      el.innerHTML = active.map(p => {
+        const isOuter = p.state === 'HOLDING_OUTER_MOONBAG';
+        const sym = tokenLabel(p.token_symbol, p.mint);
+        const curve = Number(p.live_curve_pct || 0);
+        const pnl = Number(p.unrealized_pnl_pct || 0);
+        const pnlColor = pnl >= 0 ? 'glow-1' : 'glow-danger';
+        return `
+          <div class="sub-card" style="border-color:${isOuter ? 'rgba(255,184,0,0.55)' : 'rgba(0,255,163,0.45)'}">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge ${isOuter ? 'badge-amber' : 'badge-emerald'} mono">${isOuter ? 'OUTER 40%' : esc(p.state)}</span>
+                <strong style="color:#fff">${esc(sym)}</strong>
+                <span class="mono" style="font-size:10px;color:#94a3b8">${esc(p.branch || p.structure)}</span>
+              </div>
+              <span class="mono ${pnlColor}" style="font-weight:900">${pnl >= 0 ? '+' : ''}${pnl.toFixed(1)}%</span>
+            </div>
+            <div style="margin-top:8px;">
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-bottom:4px;">
+                <span>成本 ${Number(p.order_sol||0).toFixed(3)}◎</span>
+                <span style="color:#67e8f9">曲线 ${curve.toFixed(1)}% → 94%</span>
+              </div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, Math.max(5, curve))}%;background:linear-gradient(90deg,#00e5ff,#00ffa3,#ffb800)"></div></div>
+            </div>
+            <div class="mono" style="margin-top:9px;display:flex;justify-content:space-between;align-items:center;font-size:10px;">
+              <span style="color:${p.s01_first_sell_fired ? '#fb7185' : '#6ee7b7'}">${p.s01_first_sell_fired ? '⚠ 内部人首卖触发' : '● 0ms 监控正常'}</span>
+              <button onclick="closeSinglePosition('${esc(p.mint)}','${esc(sym)}')" class="btn btn-danger" style="padding:3px 9px;font-size:10px;">单币市价平仓</button>
+            </div>
+          </div>`;
+      }).join('');
     }
 
-    function connectWs() {
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${location.host}/ws/signals`);
-      ws.onmessage = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "INIT") {
-          renderStatus(msg.data.status);
-          state.signals = msg.data.signals || [];
-          state.gates = msg.data.gates || [];
-          state.positions = msg.data.positions || [];
-          renderSignals();
-          renderPositions();
-          renderGates();
-        } else if (msg.type === "SIGNAL") {
-          state.signals.unshift(msg.data);
-          renderSignals();
-        } else if (msg.type === "POSITION_UPDATE") {
-          if (msg.data.state === "CLOSED") {
-            state.positions.unshift(msg.data);
-            renderPositions();
-          }
-        } else if (msg.type === "GATE_BLOCK") {
-          state.gates.unshift(msg.data);
-          renderGates();
-        } else if (msg.type === "STATUS") {
-          renderStatus(msg.data);
+    function renderGates(summary) {
+      const el = document.getElementById('gate-bars');
+      const total = Number(summary?.total_blocked || 0);
+      liveGateTotal = total;
+      document.getElementById('kpi-blocked').textContent = total.toLocaleString();
+      document.getElementById('gate-total-lbl').textContent = total.toLocaleString();
+      const counts = summary?.by_gate || {};
+      document.getElementById('kpi-l1b').textContent = Number(counts.L1B_BURNER_BRIDGE || 0).toLocaleString();
+
+      const rows = [
+        { k:'L1B_BURNER_BRIDGE', lbl:'L1b 换壳团伙 & 二跳暗转', grad:'linear-gradient(90deg,#ff2a5f,#ffb800)', color:'#fda4af' },
+        { k:'L2_STEALTH_SPL',    lbl:'L2 隐秘 SPL 暗转分仓',    grad:'linear-gradient(90deg,#ffb800,#fde047)', color:'#fcd34d' },
+        { k:'L3_RUGGER_CABAL',   lbl:'L3 惯犯与阴谋团伙',       grad:'linear-gradient(90deg,#fb923c,#fb7185)', color:'#fdba74' },
+        { k:'L4_MID_BLEED',      lbl:'L4 盘中偷卖放血',         grad:'linear-gradient(90deg,#00e5ff,#3b82f6)', color:'#67e8f9' },
+        { k:'L1_FACTORY_DEV',    lbl:'L1 流水线连发老 Dev',     grad:'linear-gradient(90deg,#a855f7,#ec4899)', color:'#d8b4fe' },
+        { k:'L5_FAKE_WASH',      lbl:'L5 虚假刷量对倒',         grad:'linear-gradient(90deg,#6366f1,#38bdf8)', color:'#a5b4fc' }
+      ];
+      el.innerHTML = rows.map(r => {
+        const c = Number(counts[r.k] || 0);
+        const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+        return `
+          <div>
+            <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+              <span style="color:${r.color}">${r.lbl}</span>
+              <span style="color:#fff">${c} (${pct}%)</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${Math.max(c>0?4:0, pct)}%;background:${r.grad}"></div></div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderFills(orders, closed) {
+      const el = document.getElementById('tab-fills');
+      const items = [];
+      (orders || []).slice(0, 15).forEach(o => {
+        const isBuy = (o.side || '').toUpperCase() === 'BUY';
+        const sig = o.sig || '';
+        items.push(`
+          <div class="sub-card mono" style="padding:8px 10px;border-color:${isBuy ? 'rgba(0,255,163,0.3)' : 'rgba(255,184,0,0.3)'};display:flex;justify-content:space-between;align-items:center;font-size:11px;">
+            <div>
+              <div style="color:${isBuy ? '#6ee7b7' : '#fcd34d'};font-weight:800">${esc(o.side)} ${esc(shortMint(o.mint))} · ${Number(o.sol||0).toFixed(3)}◎</div>
+              <div style="font-size:10px;color:#94a3b8">${esc(o.status || '')} ${esc(o.reason || '')}</div>
+            </div>
+            ${sig ? `<a class="chip-link" target="_blank" rel="noopener" href="https://solscan.io/tx/${encodeURIComponent(sig)}">${esc(sig.slice(0,6))}↗</a>` : ''}
+          </div>`);
+      });
+      (closed || []).slice(0, 15).forEach(p => {
+        const sym = tokenLabel(p.token_symbol, p.mint);
+        const pos = Number(p.realized_net_sol || 0) >= 0;
+        items.push(`
+          <div class="sub-card mono" style="padding:8px 10px;border-color:${pos ? 'rgba(0,255,163,0.28)' : 'rgba(255,42,95,0.28)'};display:flex;justify-content:space-between;align-items:center;font-size:11px;">
+            <div>
+              <div style="color:${pos ? '#6ee7b7' : '#fda4af'};font-weight:800">CLOSED ${esc(sym)} (${Number(p.realized_pnl_pct||0).toFixed(1)}%)</div>
+              <div style="font-size:10px;color:#94a3b8">${esc(p.branch || p.structure)} · ${esc(p.exit_reason || p.state)}</div>
+            </div>
+            <strong style="color:${pos ? '#6ee7b7' : '#fda4af'}">${pos?'+':''}${Number(p.realized_net_sol||0).toFixed(4)}◎</strong>
+          </div>`);
+      });
+      el.innerHTML = items.length ? items.join('') : `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:24px;font-size:11px;">暂无链上成交与平仓回执</div>`;
+    }
+
+    function renderAttribution(branches) {
+      const el = document.getElementById('tab-attr');
+      const head = `<div class="mono" style="display:grid;grid-template-columns:1.5fr 0.6fr 0.9fr 0.7fr;font-size:10px;color:#64748b;padding:0 8px;"><span>分支</span><span style="text-align:right">笔数</span><span style="text-align:right">均值EV</span><span style="text-align:right">PF</span></div>`;
+      if (!branches || !branches.length) {
+        el.innerHTML = head + `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:20px;font-size:11px;">暂无已平仓归因数据（回放或实盘平仓后自动统计）</div>`;
+        return;
+      }
+      el.innerHTML = head + branches.map(b => {
+        const pos = Number(b.mean_ev_pct || 0) >= 0;
+        return `
+          <div class="sub-card mono" style="padding:8px 10px;display:grid;grid-template-columns:1.5fr 0.6fr 0.9fr 0.7fr;align-items:center;font-size:11px;border-color:${pos?'rgba(0,255,163,0.35)':'rgba(255,42,95,0.3)'}">
+            <strong style="color:${pos?'#6ee7b7':'#fda4af'}">${esc(b.branch)}</strong>
+            <span style="text-align:right;color:#fff">${b.trades}</span>
+            <span style="text-align:right;color:${pos?'#6ee7b7':'#fda4af'};font-weight:800">${pos?'+':''}${Number(b.mean_ev_pct||0).toFixed(1)}%</span>
+            <span style="text-align:right;color:#67e8f9;font-weight:800">${Number(b.profit_factor||0).toFixed(2)}</span>
+          </div>`;
+      }).join('');
+    }
+
+    function applyStatusSnapshot(st) {
+      if (!st) return;
+      document.getElementById('hdr-pools').textContent = st.active_pools ?? 0;
+      document.getElementById('hdr-schema').textContent = st.schema_version || '2.2.0';
+      if (st.reputation?.burner_watchlist_size) {
+        document.getElementById('hdr-watch').textContent = Number(st.reputation.burner_watchlist_size).toLocaleString();
+      }
+      if (st.gate_telemetry) renderGates(st.gate_telemetry);
+      const sum = st.trader || st.shadow_trader || {};
+      const pnl = Number(sum.total_net_sol || 0);
+      const pnlEl = document.getElementById('kpi-pnl');
+      pnlEl.textContent = (pnl >= 0 ? '+' : '') + pnl.toFixed(3);
+      pnlEl.className = pnl >= 0 ? 'glow-1' : 'glow-danger';
+      document.getElementById('kpi-wr').textContent = `胜率 ${Number(sum.win_rate_pct||0).toFixed(1)}% · ${sum.closed_trades||0} 笔成交`;
+      document.getElementById('kpi-pf').textContent = Number(sum.profit_factor || 0).toFixed(2);
+      document.getElementById('kpi-ev').textContent = `${Number(sum.mean_ev_pct||0)>=0?'+':''}${Number(sum.mean_ev_pct||0).toFixed(1)}% EV`;
+      document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sum.grad_rate_pct||0).toFixed(1)}%`;
+    }
+
+    function applyLiveSnapshot(live) {
+      if (!live) return;
+      const mode = (live.mode || 'shadow').toUpperCase();
+      document.getElementById('mode-badge').textContent = mode;
+      const s = live.summary || {};
+      if (s.wallet_balance_sol !== undefined && s.wallet_balance_sol !== null) {
+        document.getElementById('kpi-sol').textContent = Number(s.wallet_balance_sol).toFixed(2);
+      } else {
+        document.getElementById('kpi-sol').textContent = mode === 'SHADOW' ? 'SIM' : '--';
+      }
+      if (s.open_exposure_sol !== undefined) {
+        document.getElementById('kpi-exp').textContent = Number(s.open_exposure_sol).toFixed(3) + ' SOL';
+      }
+      if (live.stream?.last_slot) {
+        document.getElementById('hdr-slot').textContent = '#' + Number(live.stream.last_slot).toLocaleString();
+      }
+      const risk = s.risk || {};
+      if (typeof risk.kill_switch === 'boolean') {
+        killSwitchActive = risk.kill_switch;
+        document.body.classList.toggle('kill-lockdown', killSwitchActive);
+        document.getElementById('kill-banner').classList.toggle('hidden', !killSwitchActive);
+      }
+      if (risk.max_daily_loss_sol) {
+        const loss = Math.abs(Number(risk.daily_loss_sol || 0));
+        const maxL = Number(risk.max_daily_loss_sol);
+        const pct = Math.min(100, Math.round((loss / maxL) * 100));
+        document.getElementById('kpi-loss').innerHTML = `${loss.toFixed(2)} <span style="font-size:11px;color:#94a3b8">/ ${maxL.toFixed(2)}◎</span>`;
+        document.getElementById('kpi-loss-pct').textContent = pct + '%';
+        document.getElementById('kpi-loss-bar').style.width = Math.max(4, pct) + '%';
+      }
+    }
+
+    // =========================================================================
+    // 7. POLLING + REAL WEBSOCKET CONNECTION
+    // =========================================================================
+    function renderRecentGateBlocks(blocks) {
+      const box = document.getElementById('gate-recent-list');
+      if (!box || !blocks || !blocks.length) return;
+      box.innerHTML = blocks.slice(0, 6).map(g => `
+        <div style="padding:4px 7px;border-radius:6px;background:rgba(76,5,25,0.5);border:1px solid rgba(255,42,95,0.28);color:#fecdd3;display:flex;justify-content:space-between;gap:6px;">
+          <span><b>${esc(g.gate)}</b> ${esc(tokenLabel(g.token_symbol, g.mint))}</span>
+          <span style="color:#fda4af;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%">${esc(g.detail)}</span>
+        </div>`).join('');
+    }
+
+    async function pollBackend() {
+      try {
+        const [stR, lvR, posR, attrR, gtR] = await Promise.all([
+          fetch('/api/status'), fetch('/api/live'), fetch('/api/positions'), fetch('/api/attribution'), fetch('/api/gates?limit=10')
+        ]);
+        if (stR.ok) applyStatusSnapshot(await stR.json());
+        const liveData = lvR.ok ? await lvR.json() : null;
+        if (liveData) applyLiveSnapshot(liveData);
+        const posData = posR.ok ? await posR.json() : null;
+        if (posData) {
+          renderActivePositions(posData.active || []);
+          renderFills(liveData?.recent_orders || [], posData.closed || []);
         }
-      };
-      ws.onclose = () => setTimeout(connectWs, 2000);
+        if (attrR.ok) {
+          const ad = await attrR.json();
+          renderAttribution(ad.branches || []);
+        }
+        if (gtR.ok) {
+          const gd = await gtR.json();
+          renderRecentGateBlocks(gd.recent_blocks || []);
+        }
+      } catch (_) {}
     }
 
-    fetchSnapshot();
-    connectWs();
+    let ws = null;
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws/signals`);
+      ws.onopen = () => {
+        const b = document.getElementById('ws-badge');
+        b.textContent = '● LASERSTREAM LIVE';
+        b.className = 'badge badge-emerald mono';
+      };
+      ws.onclose = () => {
+        const b = document.getElementById('ws-badge');
+        b.textContent = '● RECONNECTING';
+        b.className = 'badge badge-amber mono';
+        setTimeout(connectWS, 2500);
+      };
+      ws.onmessage = ev => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'INIT') {
+            applyStatusSnapshot(msg.data.status);
+            renderSignalsList(msg.data.signals || []);
+            renderActivePositions(msg.data.active_positions || []);
+            renderAttribution(msg.data.attribution || []);
+          } else if (msg.type === 'STATUS') {
+            applyStatusSnapshot(msg.data);
+          } else if (msg.type === 'SIGNAL') {
+            const d = msg.data;
+            spawnMissile('alpha', tokenLabel(d.token_symbol, d.mint));
+            const feed = document.getElementById('signal-feed');
+            if (feed.firstElementChild && feed.firstElementChild.textContent.includes('等待链上信号')) feed.innerHTML = '';
+            feed.insertAdjacentHTML('afterbegin', renderSignalCard(d, true));
+            while (feed.children.length > 30) feed.lastElementChild.remove();
+            if (d.slot) document.getElementById('hdr-slot').textContent = '#' + Number(d.slot).toLocaleString();
+          } else if (msg.type === 'GATE_BLOCK') {
+            const d = msg.data;
+            const gIdx = GATE_CODE_TO_IDX[d.gate] ?? 1;
+            spawnMissile('rug', tokenLabel(d.token_symbol, d.mint), gIdx);
+            if (d.slot) document.getElementById('hdr-slot').textContent = '#' + Number(d.slot).toLocaleString();
+          } else if (msg.type === 'POSITION_UPDATE') {
+            pollBackend();
+          }
+        } catch (_) {}
+      };
+    }
+    connectWS();
+    pollBackend();
+    setInterval(pollBackend, 3500);
+    setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, 15000);
+
+    // =========================================================================
+    // 8. REAL MUTATING CONTROL CALLS & PROMO DEMO ACTIONS
+    // =========================================================================
+    async function toggleKillSwitch() {
+      const next = !killSwitchActive;
+      try {
+        const res = await fetch(`/api/kill-switch?on=${next}&reason=ui`, { method: 'POST', headers: getAuthHeaders() });
+        if (res.status === 401) { openModal('auth-modal'); toast('🔑 需要输入 X-Aegis-Token 口令'); return; }
+        const data = await res.json();
+        if (!res.ok) {
+          // Shadow mode preview fallback
+          killSwitchActive = next;
+          document.body.classList.toggle('kill-lockdown', killSwitchActive);
+          document.getElementById('kill-banner').classList.toggle('hidden', !killSwitchActive);
+          sfx('kill');
+          toast(data.error || '已切换熔断视觉状态');
+          return;
+        }
+        killSwitchActive = !!data.kill_switch;
+        document.body.classList.toggle('kill-lockdown', killSwitchActive);
+        document.getElementById('kill-banner').classList.toggle('hidden', !killSwitchActive);
+        sfx('kill');
+        toast(killSwitchActive ? '🛑 Kill Switch 已开启：买单通道已锁定' : '✓ Kill Switch 已解除');
+      } catch (e) { toast('请求失败: ' + e.message); }
+    }
+
+    async function confirmFlatten() {
+      if (document.getElementById('flatten-input').value.trim() !== 'FLATTEN') {
+        toast('⚠ 请输入完整的 FLATTEN 确认清仓'); return;
+      }
+      document.getElementById('flatten-input').value = '';
+      closeModal('flatten-modal');
+      try {
+        const res = await fetch('/api/flatten', { method: 'POST', headers: getAuthHeaders() });
+        if (res.status === 401) { openModal('auth-modal'); toast('🔑 需要输入 X-Aegis-Token 口令'); return; }
+        const data = await res.json();
+        if (!res.ok) { toast('⚠ ' + (data.error || data.detail || '清仓失败')); return; }
+        toast(`⚡ 一键清仓指令已执行：平仓 ${data.flattened ?? 0} 个持仓`);
+        pollBackend();
+      } catch (e) { toast('清仓请求失败: ' + e.message); }
+    }
+
+    async function closeSinglePosition(mint, sym) {
+      try {
+        const res = await fetch(`/api/positions/${encodeURIComponent(mint)}/close`, { method: 'POST', headers: getAuthHeaders() });
+        if (res.status === 401) { openModal('auth-modal'); toast('🔑 需要输入 X-Aegis-Token 口令'); return; }
+        const data = await res.json();
+        if (!res.ok) { toast('⚠ ' + (data.detail || '平仓失败')); return; }
+        sfx('nova');
+        toast(`⚡ 已提交 ${sym || shortMint(mint)} 单币市价平仓指令`);
+        pollBackend();
+      } catch (e) { toast('平仓请求失败: ' + e.message); }
+    }
+
+    function closeMoonbagTarget() {
+      if (liveMoonbagMint) closeSinglePosition(liveMoonbagMint, document.getElementById('moon-sym').textContent);
+      else toast('当前为宣传演示曲线（尚无实盘外盘 Moonbag 持仓）');
+    }
+
+    async function triggerReplayDemo() {
+      try {
+        const res = await fetch('/api/replay-demo?speed_ms=4', { method: 'POST', headers: getAuthHeaders() });
+        if (res.status === 401) { openModal('auth-modal'); toast('🔑 需要输入 X-Aegis-Token 口令'); return; }
+        const data = await res.json();
+        toast('▶ 后端 OOS 样本回放状态：' + (data.status || 'started'));
+      } catch (e) { toast('回放启动失败: ' + e.message); }
+    }
+
+    // Promo Showcase Triggers
+    function flashScreen(color) {
+      const f = document.getElementById('shockwave-flash');
+      f.style.background = `radial-gradient(circle at 50% 45%, ${color}, transparent 70%)`;
+      f.style.opacity = '1'; setTimeout(() => { f.style.opacity = '0'; }, 340);
+    }
+    function triggerRugBarrage() {
+      microShake();
+      for (let i = 0; i < 10; i++) setTimeout(() => spawnMissile('rug', null, i % 6, null, true), i * 85);
+    }
+    function triggerRocket30x() {
+      moonSeries = [1.0,1.25,1.54,2.2,3.6,5.1,4.7,7.8,11.2,10.1,14.6,18.2,19.52,17.8,22.4,25.9,24.5,28.1,30.84];
+      moonTargetMax = 34; moonProg = 0.06; sfx('rocket'); flashScreen('rgba(255,184,0,0.28)');
+      toast('🚀 外盘 40% Moonbag 无上限移动止盈演示冲刺至 30.84x!');
+    }
+
+    let promoTimers = [];
+    function runOmegaPromo() {
+      promoTimers.forEach(clearTimeout); promoTimers = [];
+      document.body.classList.add('promo-active');
+      const hud = document.getElementById('director-hud');
+      const sc = document.getElementById('dir-scene'), bar = document.getElementById('dir-bar');
+      const ti = document.getElementById('dir-title'), su = document.getElementById('dir-sub');
+      hud.classList.remove('hidden');
+      if (!audioOn) toggleAudio();
+
+      sc.textContent = 'SCENE 01 / 04 · 3D 陀螺仪排雷护盾'; bar.style.width = '25%';
+      ti.textContent = '0ms 等离子闪电拦截 1,505 换壳庄家团伙';
+      su.textContent = '47,107 个纯 Pump.fun 代币 60 天实证 · L1b 二跳暗转透视 · 拦截 94.8% 毒盘';
+      triggerRugBarrage(); flashScreen('rgba(255,42,95,0.25)');
+
+      promoTimers.push(setTimeout(() => {
+        sc.textContent = 'SCENE 02 / 04 · S2-B 超新星点火'; bar.style.width = '50%';
+        ti.textContent = '捕捉样本外第 1 名：S2-B VWAP 上方强势蓄力突破';
+        su.textContent = '$QUANT 穿透六层护盾 · 均值 EV +14.06% · PF 2.09 · Jito 0ms 抢跑买入';
+        spawnMissile('alpha', '$QUANT', null, null, true); flashScreen(`rgba(${currentAura.c1Rgb},0.28)`);
+      }, 3100));
+
+      promoTimers.push(setTimeout(() => {
+        sc.textContent = 'SCENE 03 / 04 · 94% 毕业分流 & 无上限右尾'; bar.style.width = '75%';
+        ti.textContent = '内盘落袋 60% 保本 · 40% 底仓突破 1.50x 放飞超级金狗';
+        su.textContent = '仅回撤 -22% 移动止盈出局 · 彻底告别一刀切卖飞 20x~30x 大肉';
+        triggerRocket30x();
+      }, 6200));
+
+      promoTimers.push(setTimeout(() => {
+        sc.textContent = 'SCENE 04 / 04 · PUMP-AEGIS v2.2'; bar.style.width = '100%';
+        ti.textContent = '面向专业交易员的 Solana 全自动链上量化作战室';
+        su.textContent = 'Pump-Aegis OMEGA v2.2 // 60 天样本外 PF 5.66 · +35.72% 均值 EV';
+        microShake(); flashScreen('rgba(255,184,0,0.30)');
+      }, 9400));
+
+      promoTimers.push(setTimeout(() => {
+        hud.classList.add('hidden'); document.body.classList.remove('promo-active');
+      }, 13000));
+    }
+
+    function switchTab(tab) {
+      ['gates','fills','attr'].forEach(t => {
+        const p = document.getElementById('tab-' + t), b = document.getElementById('tab-btn-' + t);
+        const on = t === tab;
+        p.classList.toggle('hidden', !on);
+        if (on && t !== 'fills') p.style.display = 'flex';
+        b.classList.toggle('active', on);
+      });
+    }
+    function toggleCinema() {
+      const on = document.body.classList.toggle('cinema-mode');
+      document.getElementById('btn-cinema').textContent = on ? '📺 退出' : '📸 录屏';
+      toast(on ? '📸 已进入纯净录屏模式' : '已退出录屏模式');
+    }
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function copyCA(ca) {
+      navigator.clipboard?.writeText(ca).catch(() => {});
+      toast('📋 已复制合约地址: ' + ca);
+    }
+    let toastTimer = null;
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.remove('hidden');
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
+    }
   </script>
 </body>
 </html>

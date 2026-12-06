@@ -37,6 +37,8 @@ class ExitStateMachine:
             trail_drawdown_pct=prof.trail_drawdown_pct,
             sl_pct=prof.sl_pct,
             max_hold_sec=prof.max_hold_sec,
+            token_name=card.token_name,
+            token_symbol=card.token_symbol,
         )
 
     def check_pending_buy(

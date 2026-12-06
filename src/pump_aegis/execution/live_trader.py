@@ -596,6 +596,28 @@ class LiveTrader:
             restored += 1
         return restored
 
+    async def close_position(self, mint: str, reason: str = "MANUAL_CLOSE") -> bool:
+        """Close a single active position immediately with urgent 0ms priority."""
+        pos = self.active_positions.get(mint)
+        if pos is None:
+            return False
+        if mint in self._sell_inflight:
+            return True
+        if pos.pending_exit is None:
+            self.exit_machine._issue_exit(
+                pos=pos,
+                reason=PositionLifecycleState.EXIT_ALL_EMERGENCY,
+                sell_fraction=pos.remaining_fraction,
+                slot=0,
+                ts=int(time.time()),
+                price=self._ref_price(pos, "CURVE") or pos.fill_price_sol_per_m,
+                urgent=True,
+                note=reason,
+            )
+        task = self._spawn(self._run_sell(pos), f"close:{mint[:8]}")
+        await asyncio.gather(task, return_exceptions=True)
+        return True
+
     async def flatten_all(self, reason: str = "MANUAL_FLATTEN") -> int:
         n = 0
         for pos in list(self.active_positions.values()):

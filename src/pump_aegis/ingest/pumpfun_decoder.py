@@ -262,8 +262,8 @@ def _decode_create_event(
 ) -> Optional[ChainEvent]:
     rd = _BorshReader(raw, 8)
     try:
-        rd.string()  # name
-        rd.string()  # symbol
+        raw_name = rd.string().replace("\x00", "").strip()[:64]
+        raw_symbol = rd.string().replace("\x00", "").strip()[:24]
         rd.string()  # uri
         mint = rd.pubkey()
         rd.pubkey()  # bonding_curve
@@ -293,6 +293,8 @@ def _decode_create_event(
         virtual_sol_reserves_lamports=int(v_sol),
         virtual_token_reserves_raw=int(v_tok),
         creator=creator,
+        token_name=raw_name,
+        token_symbol=raw_symbol,
     )
     try:
         ev.token_program = rd.pubkey()
