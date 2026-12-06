@@ -445,11 +445,14 @@ def test_v2_2_ui_backend_name_symbol_close_and_attribution(tmp_path: Path) -> No
     app = create_signal_app(engine=eng, api_token="secret123")
     client = TestClient(app)
 
-    # 1. OMEGA UI served on /
+    # 1. OMEGA UI served on / and /api/dashboard works in a single roundtrip
     home = client.get("/")
     assert home.status_code == 200
     assert "AEGIS OMEGA" in home.text
-    assert "/api/attribution" in home.text
+    assert "/api/dashboard" in home.text
+    dash = client.get("/api/dashboard")
+    assert dash.status_code == 200
+    assert len(dash.json()["active"]) == 1
 
     # 2. /api/positions enriches active position with live curve, unrealized PnL, and symbol
     p_resp = client.get("/api/positions").json()

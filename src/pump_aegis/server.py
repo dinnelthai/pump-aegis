@@ -132,6 +132,28 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
         rows.sort(key=lambda r: (r["total_net_sol"], r["trades"]), reverse=True)
         return rows
 
+    @app.get("/api/dashboard")
+    async def get_dashboard() -> JSONResponse:
+        """Combined single-roundtrip snapshot for the OMEGA web UI to eliminate 5x polling overhead."""
+        eng.reload_config_if_changed()
+        trader = eng.trader
+        runner = getattr(app.state, "runner", None)
+        live_out: Dict[str, Any] = {"mode": eng.trading_mode, "summary": trader.summary()}
+        if hasattr(trader, "order_log"):
+            live_out["recent_orders"] = list(trader.order_log)[:25]
+        if runner is not None and runner.stream is not None:
+            live_out["stream"] = runner.stream.snapshot()
+        return JSONResponse(
+            {
+                "status": eng.telemetry_snapshot(),
+                "live": live_out,
+                "active": [_enrich_position(p) for p in trader.active_positions.values()],
+                "closed": [p.to_dict() for p in reversed(trader.closed_positions[-25:])],
+                "branches": _compute_attribution(),
+                "recent_blocks": list(eng.signal_hub.gate_blocks_history)[:8],
+            }
+        )
+
     @app.get("/api/positions")
     async def get_positions(limit: int = Query(default=50, ge=1, le=200)) -> JSONResponse:
         trader = eng.trader

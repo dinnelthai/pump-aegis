@@ -37,7 +37,10 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      background: var(--bg-void);
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(ellipse 65% 45% at 25% 10%, rgba(var(--accent-2-rgb), 0.13), transparent 70%),
+        radial-gradient(ellipse 60% 45% at 82% 88%, rgba(var(--accent-1-rgb), 0.10), transparent 70%);
       color: var(--text-main);
       font-family: var(--font-sans);
       overflow-x: hidden;
@@ -52,9 +55,7 @@
 
     .vignette-layer {
       position: fixed; inset: 0; z-index: 35; pointer-events: none;
-      background:
-        radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.56) 100%),
-        repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, rgba(0, 0, 0, 0.08) 3px, rgba(0, 0, 0, 0.08) 4px);
+      background: radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.52) 100%);
     }
 
     .letterbox-bar {
@@ -101,48 +102,48 @@
       padding: 12px 18px 42px; display: flex; flex-direction: column; gap: 14px;
     }
 
-    /* HUD Panel */
+    /* HUD Panel (GPU-friendly opaque layered obsidian — zero backdrop-filter blur over animated canvas) */
     .omega-panel {
       position: relative;
-      background: linear-gradient(160deg, rgba(8, 16, 32, 0.84), rgba(3, 7, 16, 0.92));
-      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(var(--accent-2-rgb), 0.22);
+      contain: layout style;
+      background: linear-gradient(160deg, rgba(8, 16, 32, 0.94), rgba(3, 7, 16, 0.97));
+      border: 1px solid rgba(var(--accent-2-rgb), 0.24);
       border-radius: 14px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.18s ease-out;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      transition: border-color 0.2s ease;
     }
     .omega-panel::before, .omega-panel::after {
       content: ""; position: absolute; width: 13px; height: 13px; pointer-events: none; z-index: 2;
     }
     .omega-panel::before {
       top: -1px; left: -1px; border-top: 2px solid var(--accent-2); border-left: 2px solid var(--accent-2);
-      border-top-left-radius: 6px; filter: drop-shadow(0 0 6px var(--accent-2));
+      border-top-left-radius: 6px;
     }
     .omega-panel::after {
       bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent-1); border-right: 2px solid var(--accent-1);
-      border-bottom-right-radius: 6px; filter: drop-shadow(0 0 6px var(--accent-1));
+      border-bottom-right-radius: 6px;
     }
 
     .plasma-frame {
       border-color: rgba(var(--accent-1-rgb), 0.45);
-      box-shadow: 0 0 34px rgba(var(--accent-1-rgb), 0.14), 0 18px 48px rgba(0, 0, 0, 0.72);
+      box-shadow: 0 0 24px rgba(var(--accent-1-rgb), 0.12), 0 14px 36px rgba(0, 0, 0, 0.68);
     }
     .gold-frame {
       border-color: rgba(255, 184, 0, 0.5);
-      box-shadow: 0 0 36px rgba(255, 184, 0, 0.16), 0 18px 48px rgba(0, 0, 0, 0.72);
+      box-shadow: 0 0 26px rgba(255, 184, 0, 0.14), 0 14px 36px rgba(0, 0, 0, 0.68);
     }
 
     body.kill-lockdown .omega-panel {
       border-color: rgba(255, 42, 95, 0.55);
-      box-shadow: 0 0 30px rgba(255, 42, 95, 0.22);
+      box-shadow: 0 0 24px rgba(255, 42, 95, 0.2);
     }
     body.kill-lockdown .omega-panel::before,
     body.kill-lockdown .omega-panel::after {
-      border-color: #ff2a5f; filter: drop-shadow(0 0 8px #ff2a5f);
+      border-color: #ff2a5f;
     }
 
     /* Holo KPI Card */
-    .holo-card { transform-style: preserve-3d; will-change: transform; overflow: hidden; padding: 13px 14px; display: flex; flex-direction: column; justify-content: space-between; }
+    .holo-card { overflow: hidden; padding: 13px 14px; display: flex; flex-direction: column; justify-content: space-between; }
     .holo-sheen {
       position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
       background: radial-gradient(circle 160px at var(--mx, 50%) var(--my, 50%), rgba(var(--accent-1-rgb), 0.22), transparent 70%);
@@ -720,18 +721,31 @@
       return sym ? ('$' + sym) : shortMint(mint);
     }
 
-    // Mouse 3D tilt on KPI cards
-    document.querySelectorAll('.holo-card').forEach(card => {
-      card.addEventListener('mousemove', e => {
-        const r = card.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width;
-        const y = (e.clientY - r.top) / r.height;
-        card.style.transform = `perspective(700px) rotateX(${(0.5 - y) * 9}deg) rotateY(${(x - 0.5) * 9}deg) translateY(-2px)`;
-        card.style.setProperty('--mx', (x * 100) + '%');
-        card.style.setProperty('--my', (y * 100) + '%');
+    // Mouse 3D tilt on KPI cards (rAF-throttled + cached rect on mouseenter, zero layout thrash)
+    if (window.matchMedia('(hover: hover)').matches) {
+      document.querySelectorAll('.holo-card').forEach(card => {
+        let rect = null, rafId = 0, lx = 0, ly = 0;
+        card.addEventListener('mouseenter', () => { rect = card.getBoundingClientRect(); }, { passive: true });
+        card.addEventListener('mousemove', e => {
+          lx = e.clientX; ly = e.clientY;
+          if (rafId) return;
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            if (!rect) return;
+            const x = (lx - rect.left) / rect.width;
+            const y = (ly - rect.top) / rect.height;
+            card.style.transform = `perspective(700px) rotateX(${(0.5 - y) * 7}deg) rotateY(${(x - 0.5) * 7}deg)`;
+            card.style.setProperty('--mx', Math.round(x * 100) + '%');
+            card.style.setProperty('--my', Math.round(y * 100) + '%');
+          });
+        }, { passive: true });
+        card.addEventListener('mouseleave', () => {
+          if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+          card.style.transform = '';
+          rect = null;
+        }, { passive: true });
       });
-      card.addEventListener('mouseleave', () => { card.style.transform = ''; });
-    });
+    }
 
     // =========================================================================
     // 2. WEB AUDIO SYNTH SOUNDSCAPE
@@ -777,55 +791,57 @@
     }
 
     // =========================================================================
-    // 3. 3D WARP-HORIZON BACKGROUND CANVAS
+    // 3. 3D WARP-HORIZON BACKGROUND CANVAS (1x DPR + 24fps Throttled, Ultra-Low GPU)
     // =========================================================================
-    const bgCanvas = document.getElementById('warp-bg'), bgCtx = bgCanvas.getContext('2d');
-    let bgW = 0, bgH = 0;
-    const warpStars = Array.from({ length: 70 }, () => ({ x:(Math.random()-0.5)*2, y:(Math.random()-0.5)*2, z:Math.random()*1.6+0.2 }));
+    const bgCanvas = document.getElementById('warp-bg'), bgCtx = bgCanvas.getContext('2d', { alpha: true });
+    let bgW = 0, bgH = 0, lastBgDraw = 0;
+    const warpStars = Array.from({ length: 42 }, () => ({ x:(Math.random()-0.5)*2, y:(Math.random()-0.5)*2, z:Math.random()*1.6+0.2 }));
     function resizeBg() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       bgW = window.innerWidth; bgH = window.innerHeight;
-      bgCanvas.width = bgW * dpr; bgCanvas.height = bgH * dpr;
-      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bgCanvas.width = bgW; bgCanvas.height = bgH;
     }
-    resizeBg(); window.addEventListener('resize', resizeBg);
+    resizeBg(); window.addEventListener('resize', resizeBg, { passive: true });
 
     function drawWarpBg(t) {
+      if (t - lastBgDraw < 40) return;
+      lastBgDraw = t;
       bgCtx.clearRect(0, 0, bgW, bgH);
-      const g1 = bgCtx.createRadialGradient(bgW*0.25, bgH*0.12, 10, bgW*0.25, bgH*0.12, bgW*0.55);
-      g1.addColorStop(0, `rgba(${currentAura.c2Rgb}, 0.13)`); g1.addColorStop(1, 'transparent');
-      bgCtx.fillStyle = g1; bgCtx.fillRect(0, 0, bgW, bgH);
-
-      const g2 = bgCtx.createRadialGradient(bgW*0.82, bgH*0.85, 10, bgW*0.82, bgH*0.85, bgW*0.5);
-      g2.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.10)`); g2.addColorStop(1, 'transparent');
-      bgCtx.fillStyle = g2; bgCtx.fillRect(0, 0, bgW, bgH);
-
-      const horizonY = bgH * 0.62;
-      bgCtx.strokeStyle = `rgba(${currentAura.c2Rgb}, 0.10)`; bgCtx.lineWidth = 1;
-      for (let i = -18; i <= 18; i++) {
-        bgCtx.beginPath(); bgCtx.moveTo(bgW*0.5 + i*36, horizonY); bgCtx.lineTo(bgW*0.5 + i*190, bgH); bgCtx.stroke();
+      const horizonY = bgH * 0.64;
+      bgCtx.strokeStyle = `rgba(${currentAura.c2Rgb}, 0.09)`;
+      bgCtx.lineWidth = 1;
+      bgCtx.beginPath();
+      for (let i = -11; i <= 11; i++) {
+        bgCtx.moveTo(bgW * 0.5 + i * 52, horizonY);
+        bgCtx.lineTo(bgW * 0.5 + i * 240, bgH);
       }
-      const speedZ = (t * 0.00045) % 1;
-      for (let r = 0; r < 10; r++) {
-        const prog = Math.pow((r + speedZ) / 10, 2.1);
+      bgCtx.stroke();
+
+      const speedZ = (t * 0.00038) % 1;
+      for (let r = 0; r < 7; r++) {
+        const prog = Math.pow((r + speedZ) / 7, 2.0);
         const y = horizonY + prog * (bgH - horizonY);
-        bgCtx.strokeStyle = `rgba(${currentAura.c1Rgb}, ${0.03 + prog * 0.11})`;
+        bgCtx.strokeStyle = `rgba(${currentAura.c1Rgb}, ${0.03 + prog * 0.09})`;
         bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(bgW, y); bgCtx.stroke();
       }
+      bgCtx.fillStyle = `rgba(${currentAura.c2Rgb}, 0.42)`;
+      bgCtx.beginPath();
       for (const s of warpStars) {
-        s.z -= 0.0022;
-        if (s.z <= 0.08) { s.x=(Math.random()-0.5)*2; s.y=(Math.random()-0.5)*2; s.z=1.8; }
-        const sx = bgW*0.5 + (s.x/s.z)*(bgW*0.45), sy = bgH*0.42 + (s.y/s.z)*(bgH*0.45);
-        bgCtx.fillStyle = `rgba(${currentAura.c2Rgb}, ${Math.min(0.6, (1.8-s.z)*0.38)})`;
-        bgCtx.beginPath(); bgCtx.arc(sx, sy, Math.max(0.5, (1.8-s.z)*1.1), 0, Math.PI*2); bgCtx.fill();
+        s.z -= 0.0035;
+        if (s.z <= 0.1) { s.x = (Math.random() - 0.5) * 2; s.y = (Math.random() - 0.5) * 2; s.z = 1.8; }
+        const sx = bgW * 0.5 + (s.x / s.z) * (bgW * 0.45);
+        const sy = bgH * 0.42 + (s.y / s.z) * (bgH * 0.45);
+        const rad = Math.max(0.6, (1.8 - s.z) * 1.0);
+        bgCtx.moveTo(sx + rad, sy);
+        bgCtx.arc(sx, sy, rad, 0, Math.PI * 2);
       }
+      bgCtx.fill();
     }
 
     // =========================================================================
-    // 4. 3D GYROSCOPIC 6-RING LASER SHIELD + SPINNING CRYSTAL CORE
+    // 4. 3D GYROSCOPIC 6-RING LASER SHIELD (Zero shadowBlur — Fast 2-Pass Glow)
     // =========================================================================
     const sCanvas = document.getElementById('shield3d-canvas'), sCtx = sCanvas.getContext('2d');
-    let sW = 0, sH = 0, sCx = 0, sCy = 0, sR = 140;
+    let sW = 0, sH = 0, sCx = 0, sCy = 0, sR = 140, cachedHalo = null, cachedHaloAura = '';
     const CORE_VERTS = [
       [0,1.35,0],[0,-1.35,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],
       [0.7,0.7,0.7],[-0.7,0.7,0.7],[0.7,0.7,-0.7],[-0.7,0.7,-0.7],
@@ -849,16 +865,18 @@
       L3_RUGGER_CABAL: 3, L4_MID_BLEED: 4, L5_FAKE_WASH: 5
     };
     const missiles = [], arcs = [], sparks = [], ringsWave = [];
+    let lastCombatDomMs = 0;
 
     function resizeShield() {
       const rect = sCanvas.parentElement.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       sW = rect.width; sH = rect.height;
       sCanvas.width = sW * dpr; sCanvas.height = sH * dpr;
       sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sCx = sW * 0.53; sCy = sH * 0.52; sR = Math.min(sW * 0.43, sH * 0.48);
+      cachedHalo = null;
     }
-    resizeShield(); window.addEventListener('resize', resizeShield);
+    resizeShield(); window.addEventListener('resize', resizeShield, { passive: true });
 
     sCanvas.addEventListener('click', e => {
       const rect = sCanvas.getBoundingClientRect();
@@ -867,6 +885,7 @@
     });
 
     function spawnMissile(type = 'rug', name = null, gateIdx = null, customAngle = null, isSim = false) {
+      if (missiles.length >= 14 && type !== 'alpha') return;
       const isAlpha = type === 'alpha';
       const angle = customAngle !== null ? customAngle : Math.random() * Math.PI * 2;
       const gIdx = gateIdx !== null ? gateIdx : Math.floor(Math.random() * 6);
@@ -874,7 +893,7 @@
       const demoAlphas = ['$HYPER','$NEKO','$AURA','$QUANT'];
       missiles.push({
         isAlpha, isSim, angle, dist: 1.38,
-        speed: isAlpha ? 0.0155 : (0.0135 + Math.random() * 0.007),
+        speed: isAlpha ? 0.016 : (0.014 + Math.random() * 0.007),
         stopDist: isAlpha ? 0.05 : RINGS[gIdx].r,
         ring: RINGS[gIdx],
         name: name || (isAlpha ? demoAlphas[Math.floor(Math.random()*demoAlphas.length)] : demoRugs[Math.floor(Math.random()*demoRugs.length)]),
@@ -882,7 +901,10 @@
       });
     }
 
-    function pushCombatLog(html) {
+    function pushCombatLog(html, force = false) {
+      const now = performance.now();
+      if (!force && now - lastCombatDomMs < 350) return;
+      lastCombatDomMs = now;
       const el = document.getElementById('combat-log');
       const d = document.createElement('div'); d.innerHTML = html;
       el.prepend(d.firstElementChild);
@@ -904,85 +926,101 @@
     }
 
     function drawLightningArc(x1, y1, x2, y2, color, alpha) {
-      sCtx.save(); sCtx.strokeStyle = color; sCtx.globalAlpha = alpha;
-      sCtx.lineWidth = 2.2; sCtx.shadowBlur = 16; sCtx.shadowColor = color;
+      sCtx.save();
       sCtx.beginPath(); sCtx.moveTo(x1, y1);
-      for (let i = 1; i < 6; i++) {
-        const k = i / 6;
-        sCtx.lineTo(x1 + (x2-x1)*k + (Math.random()-0.5)*18, y1 + (y2-y1)*k + (Math.random()-0.5)*18);
+      for (let i = 1; i < 5; i++) {
+        const k = i / 5;
+        sCtx.lineTo(x1 + (x2-x1)*k + (Math.random()-0.5)*16, y1 + (y2-y1)*k + (Math.random()-0.5)*16);
       }
-      sCtx.lineTo(x2, y2); sCtx.stroke(); sCtx.restore();
+      sCtx.lineTo(x2, y2);
+      sCtx.strokeStyle = color;
+      sCtx.globalAlpha = alpha * 0.28; sCtx.lineWidth = 6; sCtx.stroke();
+      sCtx.globalAlpha = alpha; sCtx.lineWidth = 1.8; sCtx.stroke();
+      sCtx.restore();
     }
 
     function drawShield3D(t) {
       sCtx.clearRect(0, 0, sW, sH);
       const sec = t * 0.001;
-      const halo = sCtx.createRadialGradient(sCx, sCy, 4, sCx, sCy, sR * 1.15);
-      halo.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.26)`);
-      halo.addColorStop(0.35, `rgba(${currentAura.c2Rgb}, 0.08)`);
-      halo.addColorStop(1, 'transparent');
-      sCtx.fillStyle = halo; sCtx.beginPath(); sCtx.arc(sCx, sCy, sR * 1.15, 0, Math.PI*2); sCtx.fill();
+      if (!cachedHalo || cachedHaloAura !== currentAura.c1) {
+        cachedHalo = sCtx.createRadialGradient(sCx, sCy, 4, sCx, sCy, sR * 1.15);
+        cachedHalo.addColorStop(0, `rgba(${currentAura.c1Rgb}, 0.24)`);
+        cachedHalo.addColorStop(0.38, `rgba(${currentAura.c2Rgb}, 0.07)`);
+        cachedHalo.addColorStop(1, 'transparent');
+        cachedHaloAura = currentAura.c1;
+      }
+      sCtx.fillStyle = cachedHalo;
+      sCtx.beginPath(); sCtx.arc(sCx, sCy, sR * 1.15, 0, Math.PI*2); sCtx.fill();
 
       RINGS.forEach((rg, idx) => {
         const rad = sR * rg.r, rot = sec * rg.speed, dTiltX = rg.tiltX + Math.sin(sec*0.6 + idx)*0.06;
-        sCtx.save();
         sCtx.strokeStyle = rg.color + (idx === 1 ? 'aa' : '66');
-        sCtx.lineWidth = idx === 1 ? 2.0 : 1.25;
+        sCtx.lineWidth = idx === 1 ? 1.9 : 1.2;
         sCtx.beginPath();
-        for (let i = 0; i <= 64; i++) {
-          const pt = projectRingPoint(rad, (i/64)*Math.PI*2 + rot, dTiltX, rg.tiltY);
+        for (let i = 0; i <= 44; i++) {
+          const pt = projectRingPoint(rad, (i/44)*Math.PI*2 + rot, dTiltX, rg.tiltY);
           if (i === 0) sCtx.moveTo(pt.x, pt.y); else sCtx.lineTo(pt.x, pt.y);
         }
         sCtx.stroke();
         const sp = projectRingPoint(rad, rot*2.2 + idx*1.1, dTiltX, rg.tiltY);
-        sCtx.fillStyle = rg.color; sCtx.shadowBlur = 12; sCtx.shadowColor = rg.color;
-        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.7*sp.scale, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+        sCtx.fillStyle = rg.color + '44';
+        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 6.0 * sp.scale, 0, Math.PI*2); sCtx.fill();
+        sCtx.fillStyle = rg.color;
+        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.5 * sp.scale, 0, Math.PI*2); sCtx.fill();
         const tp = projectRingPoint(rad, 0.15, dTiltX, rg.tiltY);
-        sCtx.fillStyle = rg.color; sCtx.font = '700 9px ui-monospace, monospace'; sCtx.fillText(rg.id, tp.x + 4, tp.y - 3);
-        sCtx.restore();
+        sCtx.font = '700 9px ui-monospace, monospace'; sCtx.fillText(rg.id, tp.x + 4, tp.y - 3);
       });
 
       const cScale = sR * 0.16 * (1 + Math.sin(sec * 3.5) * 0.06);
       const ry = sec * 1.15, rx = Math.sin(sec * 0.7) * 0.45;
+      const cosY = Math.cos(ry), sinY = Math.sin(ry), cosX = Math.cos(rx), sinX = Math.sin(rx);
       const pVerts = CORE_VERTS.map(([vx, vy, vz]) => {
-        const x1 = vx*Math.cos(ry) - vz*Math.sin(ry), z1 = vx*Math.sin(ry) + vz*Math.cos(ry);
-        const y2 = vy*Math.cos(rx) - z1*Math.sin(rx), z2 = vy*Math.sin(rx) + z1*Math.cos(rx);
+        const x1 = vx*cosY - vz*sinY, z1 = vx*sinY + vz*cosY;
+        const y2 = vy*cosX - z1*sinX, z2 = vy*sinX + z1*cosX;
         const p = 320 / (320 + z2 * cScale);
         return { x: sCx + x1*cScale*p, y: sCy + y2*cScale*p };
       });
-      sCtx.save(); sCtx.strokeStyle = currentAura.c1; sCtx.lineWidth = 1.4; sCtx.shadowBlur = 14; sCtx.shadowColor = currentAura.c1;
-      sCtx.beginPath(); CORE_EDGES.forEach(([a, b]) => { sCtx.moveTo(pVerts[a].x, pVerts[a].y); sCtx.lineTo(pVerts[b].x, pVerts[b].y); }); sCtx.stroke(); sCtx.restore();
-      sCtx.fillStyle = '#fff'; sCtx.shadowBlur = 20; sCtx.shadowColor = currentAura.c1;
-      sCtx.beginPath(); sCtx.arc(sCx, sCy, 4.4, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+      sCtx.beginPath();
+      CORE_EDGES.forEach(([a, b]) => { sCtx.moveTo(pVerts[a].x, pVerts[a].y); sCtx.lineTo(pVerts[b].x, pVerts[b].y); });
+      sCtx.strokeStyle = `rgba(${currentAura.c1Rgb}, 0.25)`; sCtx.lineWidth = 4.2; sCtx.stroke();
+      sCtx.strokeStyle = currentAura.c1; sCtx.lineWidth = 1.3; sCtx.stroke();
+
+      sCtx.fillStyle = `rgba(${currentAura.c1Rgb}, 0.35)`;
+      sCtx.beginPath(); sCtx.arc(sCx, sCy, 9, 0, Math.PI*2); sCtx.fill();
+      sCtx.fillStyle = '#fff';
+      sCtx.beginPath(); sCtx.arc(sCx, sCy, 4, 0, Math.PI*2); sCtx.fill();
 
       for (let i = missiles.length - 1; i >= 0; i--) {
         const m = missiles[i]; m.dist -= m.speed;
         const pt = projectRingPoint(sR * m.dist, m.angle, 0.98, 0.08);
-        m.trail.push(pt); if (m.trail.length > 12) m.trail.shift();
+        m.trail.push(pt); if (m.trail.length > 9) m.trail.shift();
         for (let k = 0; k < m.trail.length; k++) {
           const al = (k + 1) / m.trail.length;
-          sCtx.fillStyle = m.isAlpha ? `rgba(${currentAura.c1Rgb},${al*0.85})` : `rgba(255,42,95,${al*0.72})`;
-          sCtx.beginPath(); sCtx.arc(m.trail[k].x, m.trail[k].y, (m.isAlpha?3.8:2.6)*al, 0, Math.PI*2); sCtx.fill();
+          sCtx.fillStyle = m.isAlpha ? `rgba(${currentAura.c1Rgb},${al*0.8})` : `rgba(255,42,95,${al*0.68})`;
+          sCtx.beginPath(); sCtx.arc(m.trail[k].x, m.trail[k].y, (m.isAlpha?3.5:2.4)*al, 0, Math.PI*2); sCtx.fill();
         }
+        sCtx.fillStyle = m.isAlpha ? `rgba(${currentAura.c1Rgb},0.35)` : 'rgba(255,42,95,0.35)';
+        sCtx.beginPath(); sCtx.arc(pt.x, pt.y, m.isAlpha?8.5:6.5, 0, Math.PI*2); sCtx.fill();
         sCtx.fillStyle = m.isAlpha ? '#fff' : '#ff4d79';
-        sCtx.shadowBlur = 16; sCtx.shadowColor = m.isAlpha ? currentAura.c1 : '#ff2a5f';
-        sCtx.beginPath(); sCtx.arc(pt.x, pt.y, m.isAlpha?4.6:3.1, 0, Math.PI*2); sCtx.fill(); sCtx.shadowBlur = 0;
+        sCtx.beginPath(); sCtx.arc(pt.x, pt.y, m.isAlpha?4.2:2.9, 0, Math.PI*2); sCtx.fill();
 
         if (m.dist <= m.stopDist) {
           if (m.isAlpha) {
-            ringsWave.push({ x:sCx, y:sCy, r:10, max:sR*1.18, color:currentAura.c1, alpha:1 });
-            ringsWave.push({ x:sCx, y:sCy, r:4, max:sR*0.85, color:currentAura.c2, alpha:0.9 });
-            for (let k = 0; k < 20; k++) {
-              const a = Math.random()*Math.PI*2, sp = 1.5 + Math.random()*4.2;
+            if (ringsWave.length < 8) {
+              ringsWave.push({ x:sCx, y:sCy, r:10, max:sR*1.15, color:currentAura.c1, alpha:1 });
+              ringsWave.push({ x:sCx, y:sCy, r:4, max:sR*0.82, color:currentAura.c2, alpha:0.9 });
+            }
+            for (let k = 0; k < 14 && sparks.length < 64; k++) {
+              const a = Math.random()*Math.PI*2, sp = 1.5 + Math.random()*4.0;
               sparks.push({ x:sCx, y:sCy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, color:k%2?currentAura.c1:currentAura.c2 });
             }
             sfx('nova');
-            pushCombatLog(`<div style="padding:2px 7px;border-radius:6px;background:rgba(6,78,59,0.85);border:1px solid rgba(0,255,163,0.65);color:#a7f3d0">✦ ALPHA 穿透 ${esc(m.name)} → 点火</div>`);
+            pushCombatLog(`<div style="padding:2px 7px;border-radius:6px;background:rgba(6,78,59,0.85);border:1px solid rgba(0,255,163,0.65);color:#a7f3d0">✦ ALPHA 穿透 ${esc(m.name)} → 点火</div>`, true);
           } else {
-            arcs.push({ x1:sCx, y1:sCy, x2:pt.x, y2:pt.y, color:m.ring.color, alpha:1 });
-            ringsWave.push({ x:pt.x, y:pt.y, r:3, max:34, color:m.ring.color, alpha:0.95 });
-            for (let k = 0; k < 16; k++) {
-              const a = Math.random()*Math.PI*2, sp = 1.0 + Math.random()*3.4;
+            if (arcs.length < 6) arcs.push({ x1:sCx, y1:sCy, x2:pt.x, y2:pt.y, color:m.ring.color, alpha:1 });
+            if (ringsWave.length < 8) ringsWave.push({ x:pt.x, y:pt.y, r:3, max:32, color:m.ring.color, alpha:0.95 });
+            for (let k = 0; k < 10 && sparks.length < 64; k++) {
+              const a = Math.random()*Math.PI*2, sp = 1.0 + Math.random()*3.2;
               sparks.push({ x:pt.x, y:pt.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, color:m.ring.color, tag:k===0?`✕ ${m.ring.id}`:null });
             }
             sfx('zap');
@@ -994,19 +1032,19 @@
 
       for (let i = arcs.length - 1; i >= 0; i--) {
         drawLightningArc(arcs[i].x1, arcs[i].y1, arcs[i].x2, arcs[i].y2, arcs[i].color, arcs[i].alpha);
-        arcs[i].alpha -= 0.085; if (arcs[i].alpha <= 0) arcs.splice(i, 1);
+        arcs[i].alpha -= 0.09; if (arcs[i].alpha <= 0) arcs.splice(i, 1);
       }
       for (let i = ringsWave.length - 1; i >= 0; i--) {
-        const rw = ringsWave[i]; rw.r += (rw.max - rw.r)*0.14 + 1.8; rw.alpha -= 0.032;
+        const rw = ringsWave[i]; rw.r += (rw.max - rw.r)*0.15 + 1.8; rw.alpha -= 0.035;
         if (rw.alpha <= 0) { ringsWave.splice(i, 1); continue; }
-        sCtx.save(); sCtx.strokeStyle = rw.color; sCtx.globalAlpha = rw.alpha; sCtx.lineWidth = 2.3;
+        sCtx.save(); sCtx.strokeStyle = rw.color; sCtx.globalAlpha = rw.alpha; sCtx.lineWidth = 2.1;
         sCtx.beginPath(); sCtx.ellipse(rw.x, rw.y, rw.r, rw.r*0.58, 0, 0, Math.PI*2); sCtx.stroke(); sCtx.restore();
       }
       for (let i = sparks.length - 1; i >= 0; i--) {
-        const sp = sparks[i]; sp.x += sp.vx; sp.y += sp.vy; sp.vx *= 0.96; sp.vy *= 0.96; sp.life -= 0.03;
+        const sp = sparks[i]; sp.x += sp.vx; sp.y += sp.vy; sp.vx *= 0.95; sp.vy *= 0.95; sp.life -= 0.035;
         if (sp.life <= 0) { sparks.splice(i, 1); continue; }
         sCtx.save(); sCtx.globalAlpha = sp.life; sCtx.fillStyle = sp.color;
-        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.2*sp.life, 0, Math.PI*2); sCtx.fill();
+        sCtx.beginPath(); sCtx.arc(sp.x, sp.y, 2.1*sp.life, 0, Math.PI*2); sCtx.fill();
         if (sp.tag) { sCtx.font = '800 10px ui-monospace, monospace'; sCtx.fillText(sp.tag, sp.x + 6, sp.y - 4); }
         sCtx.restore();
       }
@@ -1025,12 +1063,12 @@
 
     function resizeMoon() {
       const rect = mCanvas.parentElement.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       mW = rect.width; mH = rect.height;
       mCanvas.width = mW * dpr; mCanvas.height = mH * dpr;
       mCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    resizeMoon(); window.addEventListener('resize', resizeMoon);
+    resizeMoon(); window.addEventListener('resize', resizeMoon, { passive: true });
 
     function drawMoon(t) {
       mCtx.clearRect(0, 0, mW, mH);
@@ -1074,12 +1112,15 @@
 
         const lg = mCtx.createLinearGradient(padL, 0, mW - padR, 0);
         lg.addColorStop(0, currentAura.c2); lg.addColorStop(1, currentAura.c1);
-        mCtx.strokeStyle = lg; mCtx.lineWidth = 2.8; mCtx.shadowBlur = 14; mCtx.shadowColor = currentAura.c1;
-        mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y)); mCtx.stroke(); mCtx.shadowBlur = 0;
+        mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y));
+        mCtx.strokeStyle = `rgba(${currentAura.c1Rgb}, 0.25)`; mCtx.lineWidth = 6.5; mCtx.stroke();
+        mCtx.strokeStyle = lg; mCtx.lineWidth = 2.4; mCtx.stroke();
 
         const tip = pts[pts.length - 1];
-        mCtx.fillStyle = '#fff'; mCtx.shadowBlur = 16; mCtx.shadowColor = currentAura.c1;
-        mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 4.2, 0, Math.PI * 2); mCtx.fill(); mCtx.shadowBlur = 0;
+        mCtx.fillStyle = `rgba(${currentAura.c1Rgb}, 0.35)`;
+        mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 8, 0, Math.PI * 2); mCtx.fill();
+        mCtx.fillStyle = '#fff';
+        mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 3.8, 0, Math.PI * 2); mCtx.fill();
         return;
       }
 
@@ -1122,19 +1163,22 @@
 
       const lg = mCtx.createLinearGradient(padL, 0, mW - padR, 0);
       lg.addColorStop(0, currentAura.c2); lg.addColorStop(0.5, currentAura.c1); lg.addColorStop(1, '#ffb800');
-      mCtx.strokeStyle = lg; mCtx.lineWidth = 3; mCtx.shadowBlur = 18; mCtx.shadowColor = '#ffb800';
-      mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y)); mCtx.stroke(); mCtx.shadowBlur = 0;
+      mCtx.beginPath(); pts.forEach((p, idx) => idx === 0 ? mCtx.moveTo(p.x, p.y) : mCtx.lineTo(p.x, p.y));
+      mCtx.strokeStyle = 'rgba(255, 184, 0, 0.25)'; mCtx.lineWidth = 7; mCtx.stroke();
+      mCtx.strokeStyle = lg; mCtx.lineWidth = 2.6; mCtx.stroke();
 
       const tip = pts[pts.length - 1];
-      if (Math.random() < 0.55) exhaustSparks.push({ x:tip.x, y:tip.y, vx:-0.8-Math.random()*1.8, vy:(Math.random()-0.5)*1.6, life:1 });
+      if (exhaustSparks.length < 22 && Math.random() < 0.45) exhaustSparks.push({ x:tip.x, y:tip.y, vx:-0.8-Math.random()*1.8, vy:(Math.random()-0.5)*1.5, life:1 });
       for (let i = exhaustSparks.length - 1; i >= 0; i--) {
-        const es = exhaustSparks[i]; es.x += es.vx; es.y += es.vy; es.life -= 0.05;
+        const es = exhaustSparks[i]; es.x += es.vx; es.y += es.vy; es.life -= 0.06;
         if (es.life <= 0) { exhaustSparks.splice(i, 1); continue; }
         mCtx.fillStyle = `rgba(255,209,102,${es.life})`;
         mCtx.beginPath(); mCtx.arc(es.x, es.y, 1.8*es.life, 0, Math.PI*2); mCtx.fill();
       }
-      mCtx.fillStyle = '#fffbeb'; mCtx.shadowBlur = 20; mCtx.shadowColor = '#ffb800';
-      mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 4.8, 0, Math.PI*2); mCtx.fill(); mCtx.shadowBlur = 0;
+      mCtx.fillStyle = 'rgba(255, 184, 0, 0.35)';
+      mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 9, 0, Math.PI*2); mCtx.fill();
+      mCtx.fillStyle = '#fffbeb';
+      mCtx.beginPath(); mCtx.arc(tip.x, tip.y, 4.4, 0, Math.PI*2); mCtx.fill();
 
       const curStr = tip.v.toFixed(2) + 'x', flrStr = (peak * 0.78).toFixed(2) + 'x';
       document.getElementById('moon-mult').textContent = curStr;
@@ -1146,18 +1190,34 @@
       }
     }
 
-    // 60fps Master Loop (Zero fake ambient particles: 100% real mainnet events!)
-    let frames = 0, lastFps = performance.now();
+    // 60fps Master Loop (Auto-pauses in background tabs; zero fake ambient particles)
+    let frames = 0, lastFps = performance.now(), animRunning = true;
     function loop(now) {
-      drawWarpBg(now); drawShield3D(now); drawMoon(now);
+      if (!animRunning) return;
+      drawWarpBg(now);
+      drawShield3D(now);
+      if (demoModeActive || liveMoonbagMint || now - lastFps < 34) {
+        drawMoon(now);
+      }
       if (moonProg < 1) moonProg = Math.min(1, moonProg + 0.009);
       frames++;
       if (now - lastFps >= 1000) {
         document.getElementById('fps-badge').textContent = frames + ' FPS';
         frames = 0; lastFps = now;
+        if (!demoModeActive && !liveMoonbagMint) drawMoon(now);
       }
       requestAnimationFrame(loop);
     }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        animRunning = false;
+      } else if (!animRunning) {
+        animRunning = true;
+        lastFps = performance.now();
+        frames = 0;
+        requestAnimationFrame(loop);
+      }
+    });
     requestAnimationFrame(loop);
 
     // =========================================================================
@@ -1469,28 +1529,48 @@
         </div>`).join('');
     }
 
+    let _fpActive = '', _fpFills = '', _fpAttr = '', _fpGates = '', _fpRecent = '';
     async function pollBackend() {
+      if (document.hidden) return;
       try {
-        const [stR, lvR, posR, attrR, gtR] = await Promise.all([
-          fetch('/api/status'), fetch('/api/live'), fetch('/api/positions'), fetch('/api/attribution'), fetch('/api/gates?limit=10')
-        ]);
-        if (stR.ok) applyStatusSnapshot(await stR.json());
-        const liveData = lvR.ok ? await lvR.json() : null;
-        if (liveData) applyLiveSnapshot(liveData);
-        const posData = posR.ok ? await posR.json() : null;
-        if (posData) {
-          renderActivePositions(posData.active || []);
-          renderFills(liveData?.recent_orders || [], posData.closed || []);
-          syncRealEquityAndPeak(posData.active || [], posData.closed || []);
+        const r = await fetch('/api/dashboard');
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d.status) {
+          const gSig = JSON.stringify(d.status.lethal_gates || {});
+          if (gSig !== _fpGates) { _fpGates = gSig; renderGates(d.status.lethal_gates); }
+          document.getElementById('hdr-pools').textContent = d.status.active_pools_in_ram ?? 0;
+          document.getElementById('hdr-schema').textContent = d.status.schema_version || '2.2.0';
+          const sum = d.status.live_trading || d.status.shadow_trading || {};
+          const pnl = Number(sum.total_net_sol || 0);
+          const pnlEl = document.getElementById('kpi-pnl');
+          pnlEl.textContent = (pnl >= 0 ? '+' : '') + pnl.toFixed(3);
+          pnlEl.className = pnl >= 0 ? 'glow-1' : 'glow-danger';
+          document.getElementById('kpi-wr').textContent = `胜率 ${Number(sum.win_rate_pct||0).toFixed(1)}% · ${sum.closed_trades||0} 笔成交`;
+          document.getElementById('kpi-pf').textContent = Number(sum.profit_factor || 0).toFixed(2);
+          document.getElementById('kpi-ev').textContent = `${Number(sum.mean_ev_pct||0)>=0?'+':''}${Number(sum.mean_ev_pct||0).toFixed(1)}% EV`;
+          document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sum.grad_rate_pct||0).toFixed(1)}%`;
         }
-        if (attrR.ok) {
-          const ad = await attrR.json();
-          renderAttribution(ad.branches || []);
+        if (d.live) applyLiveSnapshot(d.live);
+
+        const aSig = JSON.stringify(d.active || []);
+        if (aSig !== _fpActive) { _fpActive = aSig; renderActivePositions(d.active || []); }
+
+        const fSig = JSON.stringify([(d.live?.recent_orders || []).length, (d.closed || []).length, d.closed?.[0]?.mint, d.closed?.[0]?.realized_net_sol]);
+        if (fSig !== _fpFills) {
+          _fpFills = fSig;
+          renderFills(d.live?.recent_orders || [], d.closed || []);
+          syncRealEquityAndPeak(d.active || [], d.closed || []);
+          drawMoon(performance.now());
+        } else if (d.active?.length) {
+          syncRealEquityAndPeak(d.active || [], d.closed || []);
         }
-        if (gtR.ok) {
-          const gd = await gtR.json();
-          renderRecentGateBlocks(gd.recent_blocks || []);
-        }
+
+        const atSig = JSON.stringify(d.branches || []);
+        if (atSig !== _fpAttr) { _fpAttr = atSig; renderAttribution(d.branches || []); }
+
+        const rbSig = JSON.stringify(d.recent_blocks || []);
+        if (rbSig !== _fpRecent) { _fpRecent = rbSig; renderRecentGateBlocks(d.recent_blocks || []); }
       } catch (_) {}
     }
 
@@ -1540,7 +1620,7 @@
     }
     connectWS();
     pollBackend();
-    setInterval(pollBackend, 3500);
+    setInterval(pollBackend, 5000);
     setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, 15000);
 
     // =========================================================================
