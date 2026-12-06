@@ -209,14 +209,19 @@ def test_curve_math_bounds() -> None:
 
 def test_live_config_env_interpolation_and_unresolved_skips(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("HELIUS_API_KEY", "abc123SECRET")
+    monkeypatch.setenv("QUICKNODE_RPC_URL", "https://demo.solana-mainnet.quiknode.pro/deadbeef0123456789abcdef01234567/")
     monkeypatch.delenv("TRITON_RPC_URL", raising=False)
+    monkeypatch.delenv("ZAN_API_KEY", raising=False)
     monkeypatch.delenv("PUMP_AEGIS_MODE", raising=False)
     cfg = load_live_config(REPO / "config" / "live.example.toml", dotenv_path=tmp_path / "none.env")
     names = [e.name for e in cfg.active_rpc_endpoints]
-    assert "helius" in names and "triton" not in names
+    assert "helius" in names and "quicknode" in names and "triton" not in names and "zan" not in names
     assert any(s.kind == "ws_logs" for s in cfg.active_stream_sources)
     assert cfg.risk.order_sol == 0.1 and cfg.risk.allowed_structures == ("S1", "S2")
     assert "abc123SECRET" not in redact_url(cfg.active_rpc_endpoints[0].http_url)
+    assert "deadbeef0123456789abcdef01234567" not in redact_url(
+        next(e.http_url for e in cfg.active_rpc_endpoints if e.name == "quicknode")
+    )
     assert cfg.validate() == []  # shadow mode needs only a stream
 
 

@@ -25,6 +25,12 @@ sqlite_path = "runtime_data/pump_aegis.db"
 # Ranked automatically by health + latency with failover.
 # ------------------------------------------------------------------------------
 [[rpc_endpoints]]
+name = "zan"
+http_url = "https://api.zan.top/node/v1/solana/mainnet/${ZAN_API_KEY}"
+read = true
+send = true
+
+[[rpc_endpoints]]
 name = "helius"
 http_url = "https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
 read = true
@@ -53,6 +59,13 @@ enabled = false
 # Real-time stream sources (all enabled sources race; first arrival wins, dedup by signature)
 # kind: ws_logs (any RPC websocket) | helius_tx (Helius transactionSubscribe) | yellowstone (gRPC)
 # ------------------------------------------------------------------------------
+[[stream_sources]]
+name = "zan-ws"
+kind = "ws_logs"
+url = "wss://api.zan.top/node/ws/v1/solana/mainnet/${ZAN_API_KEY}"
+# Enable only if your ZAN plan includes Solana WebSocket access (otherwise returns HTTP 401)
+enabled = false
+
 [[stream_sources]]
 name = "helius-ws"
 kind = "ws_logs"

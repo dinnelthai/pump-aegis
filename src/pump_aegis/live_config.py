@@ -35,7 +35,19 @@ def load_dotenv(path: str | Path = ".env") -> None:
 
 def _interp(obj: Any) -> Any:
     if isinstance(obj, str):
-        return _ENV_RE.sub(lambda m: os.environ.get(m.group(1), ""), obj)
+        if _ENV_RE.search(obj):
+            missing = False
+
+            def _sub(m: re.Match[str]) -> str:
+                nonlocal missing
+                val = os.environ.get(m.group(1), "")
+                if not val:
+                    missing = True
+                return val
+
+            res = _ENV_RE.sub(_sub, obj)
+            return "" if missing else res
+        return obj
     if isinstance(obj, list):
         return [_interp(x) for x in obj]
     if isinstance(obj, dict):
@@ -44,7 +56,7 @@ def _interp(obj: Any) -> Any:
 
 
 def _unresolved(url: str) -> bool:
-    """True when env interpolation left an empty api key (e.g. `...api-key=`)."""
+    """True when env interpolation left an empty/malformed url (e.g. `...api-key=`)."""
     return (not url) or url.endswith("=") or "//:" in url
 
 
@@ -240,7 +252,7 @@ def redact_url(url: str) -> str:
     """Hide api keys / tokens when printing endpoint info."""
     url = re.sub(r"(api[-_]?key=)[^&]+", r"\1***", url, flags=re.I)
     url = re.sub(r"(token=)[^&]+", r"\1***", url, flags=re.I)
-    return re.sub(r"(https?://[^/]+/)([A-Za-z0-9]{24,})", r"\1***", url)
+    return re.sub(r"/([A-Za-z0-9_\-]{24,})(?=/|\?|$)", "/***", url)
 
 
 def find_sender_tip_requirement(cfg: LiveConfig) -> bool:
