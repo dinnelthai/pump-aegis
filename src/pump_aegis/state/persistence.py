@@ -193,11 +193,19 @@ class TradeStore:
         return json.loads(row[0]) if row else default
 
     # ------------------------------------------------------------------ reputation snapshots
+    def checkpoint_wal(self) -> None:
+        try:
+            with self._lock:
+                self._conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        except Exception:  # noqa: BLE001
+            pass
+
     def save_reputation_snapshot(self, snapshot: Dict[str, Any], key: str = "runtime_delta") -> None:
         self._exec(
             "INSERT OR REPLACE INTO reputation_snapshots(key, updated_ts, payload) VALUES(?,?,?)",
             (key, int(time.time()), json.dumps(snapshot)),
         )
+        self.checkpoint_wal()
 
     def load_reputation_snapshot(self, key: str = "runtime_delta") -> Optional[Dict[str, Any]]:
         row = self._exec("SELECT payload FROM reputation_snapshots WHERE key=?", (key,)).fetchone()

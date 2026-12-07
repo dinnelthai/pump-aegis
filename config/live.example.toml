@@ -92,7 +92,7 @@ url = "${QUICKNODE_WS_URL}"
 
 [stream]
 commitment = "processed"
-dedup_capacity = 200000
+dedup_capacity = 50000
 stall_gap_sec = 2.0
 # Only auto-enter pools whose CreateEvent we observed live (full genesis ledger => L1/L1b/S1-A valid)
 require_observed_create = true

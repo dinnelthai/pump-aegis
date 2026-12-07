@@ -20,6 +20,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 import json
 import logging
+import re
 import time
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -33,6 +34,8 @@ from pump_aegis.models import ChainEvent, EventKind
 log = logging.getLogger("pump_aegis.ingest")
 
 PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+_FAST_SIG_RE = re.compile(r'"signature"\s*:\s*"([1-9A-HJ-NP-Za-km-z]{64,96})"')
+_FAST_ERR_NULL_RE = re.compile(r'"err"\s*:\s*null')
 
 
 @dataclass(slots=True)
@@ -75,6 +78,7 @@ class BaseSource:
         self.commitment = commitment
         self.program_ids = list(program_ids)
         self.stats = SourceStats(name=name, kind=self.kind)
+        self.fast_dedup_fn: Optional[Callable[[str], bool]] = None
         self._stop = False
 
     def stop(self) -> None:
@@ -135,6 +139,13 @@ class WsLogsSource(BaseSource):
             self.stats.connected = True
             while not self._stop:
                 raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
+                if self.fast_dedup_fn is not None:
+                    raw_s = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else raw
+                    m_sig = _FAST_SIG_RE.search(raw_s)
+                    if m_sig is not None and _FAST_ERR_NULL_RE.search(raw_s) and self.fast_dedup_fn(m_sig.group(1)):
+                        self.stats.messages += 1
+                        self.stats.last_msg_mono = time.monotonic()
+                        continue
                 env = parse_logs_notification(raw, self.name)
                 if env is not None:
                     self._emit(out, env)
@@ -491,7 +502,7 @@ class MultiSourceStream:
         self,
         sources: Sequence[BaseSource],
         circuit_breaker: StreamCircuitBreaker,
-        dedup_capacity: int = 200_000,
+        dedup_capacity: int = 50_000,
         queue_size: int = 50_000,
         stall_gap_sec: float = 2.0,
         on_gap: Optional[Callable[[GapRecord], None]] = None,
@@ -502,6 +513,9 @@ class MultiSourceStream:
         self.sources = list(sources)
         self.cb = circuit_breaker
         self._dedup = _SigLru(dedup_capacity)
+        for s in self.sources:
+            if s.kind == "ws_logs":
+                s.fast_dedup_fn = self._fast_check_ws_duplicate
         self._queue: "asyncio.Queue[RawTxEnvelope]" = asyncio.Queue(maxsize=queue_size)
         self.stall_gap_sec = stall_gap_sec
         self.on_gap = on_gap
@@ -546,6 +560,16 @@ class MultiSourceStream:
             self._open_gap = None
             if self.on_gap is not None:
                 self.on_gap(gap)
+
+    def _fast_check_ws_duplicate(self, sig: str) -> bool:
+        """Short-circuit duplicate `ws_logs` JSON payloads before full `json.loads` & queue allocation."""
+        if sig in self._dedup._d:
+            self.duplicate_txs += 1
+            now = time.monotonic()
+            self._last_any_msg = now
+            self.cb.record_heartbeat()
+            return True
+        return False
 
     def ingest_envelope(self, env: RawTxEnvelope) -> List[ChainEvent]:
         """Synchronous dedup + decode (exposed for tests and replays of captured envelopes)."""

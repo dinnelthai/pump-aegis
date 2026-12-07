@@ -206,11 +206,13 @@ class SyndicateGraphUpdater:
         reputation: ReputationStore,
         rolling_window_sec: int = 96 * 3600,
         store: Optional[Any] = None,
+        max_archived_pools: int = 3_500,
     ) -> None:
         self.cfg = cfg
         self.reputation = reputation
         self.rolling_window_sec = rolling_window_sec
         self.store = store
+        self.max_archived_pools = max(500, int(max_archived_pools))
         self._completed_pools: Deque[CompletedPoolSummary] = deque()
         self.last_master5_refresh_ts: int = 0
         self.last_master1_refresh_ts: int = 0
@@ -247,6 +249,8 @@ class SyndicateGraphUpdater:
         now_ts = max(summary.end_ts, summary.genesis_ts)
         cutoff = now_ts - self.rolling_window_sec
         while self._completed_pools and self._completed_pools[0].end_ts < cutoff:
+            self._completed_pools.popleft()
+        while len(self._completed_pools) >= self.max_archived_pools:
             self._completed_pools.popleft()
         self._completed_pools.append(summary)
         for trader in summary.all_traders:

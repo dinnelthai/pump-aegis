@@ -91,7 +91,7 @@ class SenderCfg:
 @dataclass
 class StreamCfg:
     commitment: str = "processed"
-    dedup_capacity: int = 200_000
+    dedup_capacity: int = 50_000
     stall_gap_sec: float = 2.0
     require_observed_create: bool = True
     block_entries_after_gap: bool = True

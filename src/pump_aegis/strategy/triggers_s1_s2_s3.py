@@ -20,7 +20,7 @@ class SpecialStructureEvaluator:
         cfg: StrategyConfig,
         circuit_breaker: StreamCircuitBreaker | None = None,
         telemetry: GateTelemetry | None = None,
-        max_tracked_mints: int = 100_000,
+        max_tracked_mints: int = 30_000,
     ) -> None:
         self.cfg = cfg
         self.circuit_breaker = circuit_breaker
@@ -199,46 +199,55 @@ class SpecialStructureEvaluator:
             and state.valid_swap_count >= s3.min_valid_swaps
             and rt.grad_watch_curve_min <= cp <= rt.grad_watch_curve_max
         ):
-            ex_cfg = self.cfg.exit
-            has_spl_risk = (state.spl_transfer_count > 0) or state.zero_buy_dump_seen
-            is_danger = (
-                state.cabal_hold_pct > ex_cfg.danger_max_cabal_hold_pct
-                or state.live_purity_score < ex_cfg.danger_min_purity_score
-                or has_spl_risk
-                or state.seen_burner_empire_bridge
-                or state.seen_serial_rugger
+            prior_signalled = bool(state.triggered_structures.intersection(("S1", "S2", "S3")))
+            grad_watch_eligible = prior_signalled or (
+                state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches
+                and not state.seen_burner_empire_bridge
+                and not state.seen_serial_rugger
+                and len(state.organic_buyers_seen) >= self.cfg.s2.min_organic_buyers
             )
-            turnover = state.early_float_turnover
-            purity = state.live_purity_score
-            is_healthy = (
-                not is_danger
-                and state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches
-                and (
-                    (turnover >= ex_cfg.healthy_RuleA_min_turnover and purity >= ex_cfg.healthy_RuleA_min_purity)
-                    or (turnover >= ex_cfg.healthy_RuleB_min_turnover and purity >= ex_cfg.healthy_RuleB_min_purity)
+            if grad_watch_eligible:
+                ex_cfg = self.cfg.exit
+                has_spl_risk = (state.spl_transfer_count > 0) or state.zero_buy_dump_seen
+                is_danger = (
+                    state.cabal_hold_pct > ex_cfg.danger_max_cabal_hold_pct
+                    or state.s01_unexited_pct > ex_cfg.danger_max_cabal_hold_pct
+                    or state.live_purity_score < ex_cfg.danger_min_purity_score
+                    or has_spl_risk
+                    or state.seen_burner_empire_bridge
+                    or state.seen_serial_rugger
                 )
-            )
-            grad_branch = (
-                "GRAD_94_DANGER_EXIT_100"
-                if is_danger
-                else ("GRAD_94_HEALTHY_60_40" if is_healthy else "GRAD_94_NEUTRAL_LOCK_100")
-            )
-            mm_watch_badge = (
-                f"🌟 强庄做市桥接组在场 ({state.seen_mm_whitelist_syndicate.syndicate_id})"
-                if state.seen_mm_whitelist_syndicate is not None
-                else None
-            )
-            state.triggered_structures.add("GRAD_WATCH")
-            emitted.append(
-                self._build_card(
-                    state=state,
-                    ev=ev,
-                    structure="GRAD_WATCH",
-                    branch=grad_branch,
-                    mm_badge=mm_watch_badge,
-                    swap_idx=swap_idx,
+                turnover = state.early_float_turnover
+                purity = state.live_purity_score
+                is_healthy = (
+                    not is_danger
+                    and state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches
+                    and (
+                        (turnover >= ex_cfg.healthy_RuleA_min_turnover and purity >= ex_cfg.healthy_RuleA_min_purity)
+                        or (turnover >= ex_cfg.healthy_RuleB_min_turnover and purity >= ex_cfg.healthy_RuleB_min_purity)
+                    )
                 )
-            )
+                grad_branch = (
+                    "GRAD_94_DANGER_EXIT_100"
+                    if is_danger
+                    else ("GRAD_94_HEALTHY_60_40" if is_healthy else "GRAD_94_NEUTRAL_LOCK_100")
+                )
+                mm_watch_badge = (
+                    f"🌟 强庄做市桥接组在场 ({state.seen_mm_whitelist_syndicate.syndicate_id})"
+                    if state.seen_mm_whitelist_syndicate is not None
+                    else None
+                )
+                state.triggered_structures.add("GRAD_WATCH")
+                emitted.append(
+                    self._build_card(
+                        state=state,
+                        ev=ev,
+                        structure="GRAD_WATCH",
+                        branch=grad_branch,
+                        mm_badge=mm_watch_badge,
+                        swap_idx=swap_idx,
+                    )
+                )
 
         return emitted
 

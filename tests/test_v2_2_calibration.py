@@ -609,3 +609,89 @@ def test_code_review_hardening_fixes(tmp_path: Path) -> None:
     cl_res = client.post(f"/api/positions/{MINT}/close", headers={"X-Aegis-Token": "tok"})
     assert cl_res.status_code == 200 and cl_res.json()["closed"] is True
     assert MINT not in sh._last_prices
+
+
+def test_overnight_telemetry_fixes(tmp_path: Path) -> None:
+    """Verify 2GB memory caps, 1.2s active shadow curve fill, ZAN fast-dedup, GRAD_WATCH anti-spam, and evicted-pool guard."""
+    import json
+    from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
+    from pump_aegis.graph_worker.syndicate_updater import SyndicateGraphUpdater
+    from pump_aegis.ingest.live_sources import MultiSourceStream, WsLogsSource, _FAST_ERR_NULL_RE, _FAST_SIG_RE, parse_logs_notification
+    from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
+
+    cfg = StrategyConfig.load()
+
+    # 1. SyndicateGraphUpdater & ReputationStore enforce strict memory caps
+    rep = ReputationStore(cfg)
+    rep.max_rolling_events = 25
+    gu = SyndicateGraphUpdater(cfg, rep, max_archived_pools=500)
+    for i in range(620):
+        gu._record_pool_no_refresh(
+            CompletedPoolSummary(
+                mint=f"PoolCap{i:04d}1111111111111111111111111111pump",
+                dev_wallet=f"Dev{i:04d}11111111111111111111111111111111",
+                has_genesis_mint=True,
+                is_graduated=False,
+                genesis_slot=100 + i,
+                genesis_ts=1000 + i,
+                end_ts=1010 + i,
+                all_traders={f"W{i % 40:02d}_111111111111111111111111111111111"},
+            )
+        )
+    assert gu.archived_pools_count == 500
+    assert len(rep._rolling_events) <= 25
+
+    # 2. Active curve-impact buy fill settles quiet pending buys at ~1.2s without waiting for another trader
+    sh = ShadowPaperTrader(cfg, ExitStateMachine(cfg), order_sol=0.12, initial_balance_sol=2.0, active_fill_after_sec=0.4)
+    quiet_mint = "QuietPool1111111111111111111111111111111pump"
+    st_q = TokenLiveState(quiet_mint, cfg, rep)
+    st_q.last_price_sol_per_m = 0.050
+    st_q.last_v_sol_lamports = 40_000_000_000  # 40 SOL virtual reserves -> +0.30% curve impact on 0.12 SOL
+    st_q.last_v_tok_raw = 800_000_000_000_000
+    st_q.last_event_slot = 500
+    pos_q = sh.on_bot_signal(_card(quiet_mint, 0.050), st_q)
+    assert pos_q is not None and quiet_mint in sh._pending_buys
+    sh._pending_buys[quiet_mint].created_mono -= 1.5
+    updated = asyncio.run(sh.maintenance_once({quiet_mint: st_q}))
+    assert len(updated) == 1 and quiet_mint in sh.active_positions
+    assert abs(sh.active_positions[quiet_mint].fill_price_sol_per_m - 0.050 * (1.0 + 0.12 / 40.0)) < 1e-9
+
+    # 3. ZAN duplicate `ws_logs` JSON frame short-circuits before json.loads / queue put
+    src_a = WsLogsSource("helius-ws", "wss://example.invalid")
+    src_b = WsLogsSource("zan-ws", "wss://example.invalid")
+    ms = MultiSourceStream([src_a, src_b], StreamCircuitBreaker())
+    assert src_b.fast_dedup_fn is not None
+    sig = "5VKfFwbqCCc17mLS9xYv7kZ8nQp2Rt4Wx6Yz1Ab3Cd5Ef7Gh9Jk2Lm4Np6Qr8St1Uv3Wx5Yz7Ab9Cd2Ef4Gh6Jk8"
+    raw_frame = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "method": "logsNotification",
+            "params": {"result": {"context": {"slot": 123}, "value": {"signature": sig, "err": None, "logs": []}}},
+        }
+    )
+    env1 = parse_logs_notification(raw_frame, "helius-ws")
+    assert env1 is not None
+    ms.ingest_envelope(env1)
+    m_sig = _FAST_SIG_RE.search(raw_frame)
+    assert m_sig is not None and _FAST_ERR_NULL_RE.search(raw_frame)
+    assert src_b.fast_dedup_fn(m_sig.group(1)) is True
+    assert ms.duplicate_txs == 1
+
+    # 4. GRAD_WATCH blocks 4-buyer self-bundled clones ("Singularity Inu") + slim telemetry_snapshot omits mint arrays
+    eng = PumpAegisEngine(load_dev_history=False, require_observed_create=True)
+    clone_mint = "CloneSpam1111111111111111111111111111111pump"
+    eng.process_event_sync(ChainEvent(mint=clone_mint, kind=EventKind.MINT, slot=1, block_time=100, token_amount_ui=1e9, ori_sender="CloneDev11111111111111111111111111111111111"))
+    clone_cards = []
+    for k in range(5):
+        ev_c = ChainEvent(mint=clone_mint, kind=EventKind.BUY, slot=2 + k, block_time=101 + k, sol_amount=16.5, token_amount_ui=150_000_000.0, trader_wallet=f"CloneB{k}_1111111111111111111111111111111111")
+        clone_cards.extend(eng.process_event_sync(ev_c))
+    assert [c for c in clone_cards if c.structure == "GRAD_WATCH"] == []
+    slim_snap = eng.telemetry_snapshot(include_signal_mints=False)
+    assert "signals_by_structure" not in slim_snap and "signal_counts" in slim_snap
+
+    # 5. Dormant evicted inner pool waking up later does not spam NO_OBSERVED_CREATE
+    eng.sweep_dormant_pools(now_ts=2000, run_graph_updates=False)
+    assert clone_mint in eng._evicted_mints
+    before_noc = eng.live_guard_blocks["NO_OBSERVED_CREATE"]
+    eng.process_event_sync(ChainEvent(mint=clone_mint, kind=EventKind.BUY, slot=900, block_time=2100, sol_amount=1.0, token_amount_ui=10_000_000.0, trader_wallet="WakeBuyer1111111111111111111111111111111111"))
+    assert eng.live_guard_blocks["NO_OBSERVED_CREATE"] == before_noc

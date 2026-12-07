@@ -31,6 +31,7 @@ class ReputationStore:
         self._rolling_wallet_tokens: Dict[str, Dict[str, int]] = {}
         self._rolling_events: Deque[Tuple[int, str, str]] = deque()
         self.rolling_window_sec: int = 96 * 3600
+        self.max_rolling_events: int = 150_000
         # Incremental runtime intelligence delta (persisted across restarts in SQLite)
         self._dirty_dev_counts: Dict[str, int] = {}
         self._dirty_syndicates: Dict[str, SyndicateMatch] = {}
@@ -152,6 +153,13 @@ class ReputationStore:
         w_map = self._rolling_wallet_tokens.setdefault(wallet, {})
         w_map[mint] = ts
         self._rolling_events.append((ts, wallet, mint))
+        while len(self._rolling_events) > self.max_rolling_events:
+            old_ts, old_w, old_m = self._rolling_events.popleft()
+            w_dict = self._rolling_wallet_tokens.get(old_w)
+            if w_dict is not None and w_dict.get(old_m) == old_ts:
+                del w_dict[old_m]
+                if not w_dict:
+                    del self._rolling_wallet_tokens[old_w]
 
     def get_wallet_96h_token_count(self, wallet: str) -> int:
         if wallet in self.seed_public_bots:

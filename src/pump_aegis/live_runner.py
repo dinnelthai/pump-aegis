@@ -137,7 +137,7 @@ class LiveBotRunner:
             self.stream = MultiSourceStream(
                 sources,
                 self.engine.circuit_breaker,
-                dedup_capacity=scfg.dedup_capacity,
+                dedup_capacity=min(max(10_000, int(scfg.dedup_capacity)), 60_000),
                 stall_gap_sec=scfg.stall_gap_sec,
                 on_gap=lambda _g: self._on_gap(),
                 on_late_fee_events=self.engine.ingest_late_fee_events,
@@ -191,14 +191,19 @@ class LiveBotRunner:
     async def _shadow_maintenance(self) -> None:
         assert self.engine is not None
         poll_sec = max(1.0, float(self.live_cfg.execution.moonbag_poll_sec))
+        tick_sec = min(1.0, poll_sec)
         while not self._stopping.is_set():
-            await asyncio.sleep(poll_sec)
+            await asyncio.sleep(tick_sec)
             try:
                 st_trader = self.engine.trader
                 if isinstance(st_trader, ShadowPaperTrader):
                     amm_fn = self.executor.amm_price if self.executor is not None else None
-                    closed_list = await st_trader.maintenance_once(self.engine.active_pools, amm_price_fn=amm_fn)
-                    for pos in closed_list:
+                    updated_list = await st_trader.maintenance_once(
+                        self.engine.active_pools,
+                        amm_price_fn=amm_fn,
+                        amm_poll_interval_sec=poll_sec,
+                    )
+                    for pos in updated_list:
                         self.engine.signal_hub.record_position_sync(pos)
                         await self.engine.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": pos.to_dict()})
             except Exception:  # noqa: BLE001
@@ -208,9 +213,10 @@ class LiveBotRunner:
         assert self.engine is not None
         while not self._stopping.is_set():
             await asyncio.sleep(60.0)
-            snap = self.engine.telemetry_snapshot()
+            snap = self.engine.telemetry_snapshot(include_signal_mints=False)
             st = self.stream.snapshot() if self.stream else {}
             self.audit.record_health({"mode": self.mode, "status": snap, "stream": st})
+            self.store.checkpoint_wal()
             log.info(
                 "mode=%s events=%s pools=%s signals=%s lag=%.0fms dup=%s trading=%s",
                 self.mode, snap["processed_events"], snap["active_pools_in_ram"], snap["signal_counts"],

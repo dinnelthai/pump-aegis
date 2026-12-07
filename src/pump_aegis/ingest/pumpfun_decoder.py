@@ -387,7 +387,7 @@ class PurePumpScopeGuard:
          or anomalous non-SOL quote rows (> 120.0 SOL single swap)
     """
 
-    def __init__(self, cfg: StrategyConfig, max_tracked_mints: int = 100_000) -> None:
+    def __init__(self, cfg: StrategyConfig, max_tracked_mints: int = 30_000) -> None:
         self.cfg = cfg
         self.max_tracked_mints = max(1_000, int(max_tracked_mints))
         self._rejected_mints: "OrderedDict[str, None]" = OrderedDict()

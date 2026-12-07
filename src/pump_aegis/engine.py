@@ -25,8 +25,9 @@ from pump_aegis.strategy.triggers_s1_s2_s3 import SpecialStructureEvaluator
 class PumpAegisEngine:
     """Single-pass streaming microstructure engine driving Auto-Bot, Human Push & Graph Evolution."""
 
-    _MAX_LOGGED_BLOCKED = 100_000
-    _MAX_EMITTED_SIGNALS = 10_000
+    _MAX_LOGGED_BLOCKED = 25_000
+    _MAX_EMITTED_SIGNALS = 2_000
+    _MAX_EVICTED_MINTS = 30_000
 
     def __init__(
         self,
@@ -87,6 +88,7 @@ class PumpAegisEngine:
         self.emitted_signals: List[SignalCard] = []
         self.processed_events: int = 0
         self._logged_blocked_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._evicted_mints: "OrderedDict[str, None]" = OrderedDict()
         self._pending_ws_gate_blocks: List[Dict[str, Any]] = []
 
     def reload_config_if_changed(self) -> bool:
@@ -139,6 +141,8 @@ class PumpAegisEngine:
 
         # 2. Evaluate entry gates & S1/S2/S3 structures on valid inner-pool BUY swaps
         if not tick_res.is_valid_inner_swap or ev.kind != EventKind.BUY or state.is_outer_pool:
+            return []
+        if self.require_observed_create and not state.has_genesis_mint and state.mint in self._evicted_mints:
             return []
 
         # Record first lethal gate block per candidate pool (>=18% curve) for UI transparency
@@ -282,6 +286,11 @@ class PumpAegisEngine:
             closed_pos = self.shadow_trader.force_settle_dormant_pool(st)
             if closed_pos is not None:
                 self.signal_hub.record_position_sync(closed_pos)
+            if mint not in self.shadow_trader.active_positions:
+                self._evicted_mints[mint] = None
+                self._evicted_mints.move_to_end(mint)
+                while len(self._evicted_mints) > self._MAX_EVICTED_MINTS:
+                    self._evicted_mints.popitem(last=False)
             summaries.append(st.to_completed_summary())
         return summaries
 
@@ -404,9 +413,9 @@ class PumpAegisEngine:
             out.setdefault(c.structure, []).append(c.mint)
         return out
 
-    def telemetry_snapshot(self) -> Dict[str, Any]:
+    def telemetry_snapshot(self, include_signal_mints: bool = True) -> Dict[str, Any]:
         sigs = self.signals_by_structure()
-        return {
+        snap: Dict[str, Any] = {
             "schema_version": self.cfg.schema_version,
             "processed_events": self.processed_events,
             "active_pools_in_ram": len(self.active_pools),
@@ -419,7 +428,6 @@ class PumpAegisEngine:
             "reputation": self.reputation.stats(),
             "lethal_gates": self.gate_telemetry.snapshot(),
             "signal_counts": {k: len(v) for k, v in sigs.items()},
-            "signals_by_structure": sigs,
             "trading_mode": self.trading_mode,
             "live_guard_blocks": dict(self.live_guard_blocks),
             "shadow_trading": self.shadow_trader.summary(),
@@ -429,3 +437,6 @@ class PumpAegisEngine:
                 "master1_updates_applied": self.graph_updater.master1_updates_applied,
             },
         }
+        if include_signal_mints:
+            snap["signals_by_structure"] = sigs
+        return snap
