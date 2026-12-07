@@ -308,7 +308,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
         return JSONResponse({"closed": closed is not None, "mint": mint, "mode": "shadow"})
 
     @app.get("/api/diagnostics")
-    async def get_diagnostics() -> JSONResponse:
+    async def get_diagnostics(scope: str = "session") -> JSONResponse:
         from pump_aegis.diagnostics import build_diagnostic_report
 
         runner = getattr(app.state, "runner", None)
@@ -318,10 +318,16 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
             else (repo_root / "runtime_data" / "logs")
         )
         stream_snap = runner.stream.snapshot() if (runner is not None and runner.stream is not None) else None
+        since_ts = (
+            int(runner.started_ts)
+            if (scope != "all" and runner is not None and int(getattr(runner, "started_ts", 0)) > 0)
+            else None
+        )
         rep = build_diagnostic_report(
             log_dir=log_dir,
             live_status=eng.telemetry_snapshot(),
             live_stream=stream_snap,
+            since_ts=since_ts,
         )
         return JSONResponse(rep)
 

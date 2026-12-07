@@ -104,8 +104,9 @@ def build_diagnostic_report(
     live_status: Optional[Dict[str, Any]] = None,
     live_stream: Optional[Dict[str, Any]] = None,
     tail_decisions: int = 5000,
+    since_ts: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Summarize `decisions.jsonl` + `health_60s.jsonl` to diagnose 24h bot performance & anomalies."""
+    """Summarize `decisions.jsonl` + `health_60s.jsonl` to diagnose bot performance & anomalies."""
     ldir = Path(log_dir)
     dec_path = ldir / "decisions.jsonl"
     hlth_path = ldir / "health_60s.jsonl"
@@ -130,6 +131,8 @@ def build_diagnostic_report(
             try:
                 r = orjson.loads(raw)
             except Exception:  # noqa: BLE001
+                continue
+            if since_ts is not None and int(r.get("ts") or 0) < since_ts:
                 continue
             ev = str(r.get("event", "UNKNOWN"))
             event_counts[ev] += 1
@@ -204,6 +207,7 @@ def build_diagnostic_report(
 
     return {
         "generated_ts": int(time.time()),
+        "session_since_ts": since_ts,
         "rss_mb": current_rss_mb(),
         "log_dir": str(ldir.resolve()),
         "log_files": {

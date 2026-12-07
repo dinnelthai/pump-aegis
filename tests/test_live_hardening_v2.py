@@ -585,3 +585,237 @@ def test_rpc_get_transaction_requests_max_supported_version_1() -> None:
     assert captured["method"] == "getTransaction"
     assert captured["params"][1]["maxSupportedTransactionVersion"] == 1
 
+
+def test_cohort_exit_breakeven_ratchet_underwater_exhaustion_and_timestop() -> None:
+    """Regression for production log findings:
+    1) +18% peak snapping back to +3% must trigger urgent breakeven exit (QUANTARK fix).
+    2) Underwater orderflow exhaustion must emit EXIT_ALL_SL urgent=True, NOT EXIT_ALL_TRAIL (FUD fix).
+    3) Default cohort SL floor is -18% and red/flat stagnant stop respects pos.max_hold_sec (65s).
+    """
+    from types import SimpleNamespace
+    from pump_aegis.models import PositionLifecycleState
+
+    cfg = StrategyConfig.load()
+    esm = ExitStateMachine(cfg)
+
+    def _filled_pos(structure: str = "S1", fill_p: float = 0.050, fill_ts: int = 1000):
+        card = SignalCard(
+            signal_id="s1",
+            mint=MINT,
+            structure=structure,
+            branch="S1_B_CLEAN_WASHOUT",
+            slot=100,
+            block_time=fill_ts,
+            elapsed_sec=15,
+            dev_wallet="DEV",
+            has_genesis_mint=True,
+            curve_pct=45.0,
+            peak_curve_pct=45.0,
+            signal_price_sol_per_m=fill_p,
+            live_vwap_sol_per_m=fill_p,
+            u10s_buyers=10,
+            net10s_sol=4.0,
+            buyer_dispersion=0.80,
+            organic_buyers_count=20,
+            s01_supply_pct=5.0,
+            s01_offload_ratio=0.0,
+            s01_unexited_pct=0.0,
+            live_purity_score=90.0,
+            cabal_hold_pct=0.0,
+            early_float_turnover=0.70,
+            max_buy_slippage_pct=0.10,
+            mm_syndicate_badge=None,
+            target_channels=("BOT",),
+            token_symbol="TEST",
+        )
+        pos = esm.create_pending_position(card, order_sol=0.08)
+        esm.confirm_buy_fill(pos, fill_slot=101, fill_ts=fill_ts, fill_price_sol_per_m=fill_p)
+        return pos
+
+    tick = TickUpdateResult(is_valid_inner_swap=True)
+
+    # 1. Breakeven ratchet: +18.5% peak -> pullback to +2.5% triggers urgent EXIT_ALL_TRAIL
+    pos1 = _filled_pos()
+    pos1.peak_price_sol_per_m = 0.050 * 1.185
+    st1 = SimpleNamespace(last_price_sol_per_m=0.050 * 1.025, curve_pct=50.0, live_vwap_sol_per_m=0.050, net10s_sol=0.0)
+    inst1 = esm.evaluate_cohort_tick(pos1, st1, tick, current_slot=110, current_ts=1010)  # type: ignore[arg-type]
+    assert inst1 is not None
+    assert inst1.reason == PositionLifecycleState.EXIT_ALL_TRAIL
+    assert inst1.urgent_zero_ms is True
+
+    # 2. Underwater orderflow exhaustion: emits EXIT_ALL_SL + urgent=True (NOT EXIT_ALL_TRAIL)
+    pos2 = _filled_pos(structure="S2")
+    st2 = SimpleNamespace(last_price_sol_per_m=0.045, curve_pct=42.0, live_vwap_sol_per_m=0.049, net10s_sol=-2.5)
+    inst2 = esm.evaluate_cohort_tick(pos2, st2, tick, current_slot=140, current_ts=1020)  # type: ignore[arg-type]
+    assert inst2 is not None
+    assert inst2.reason == PositionLifecycleState.EXIT_ALL_SL
+    assert inst2.urgent_zero_ms is True
+
+    # 3. Tightened -18% default SL floor
+    pos3 = _filled_pos()
+    st3 = SimpleNamespace(last_price_sol_per_m=0.050 * 0.81, curve_pct=38.0, live_vwap_sol_per_m=0.040, net10s_sol=0.0)
+    inst3 = esm.evaluate_cohort_tick(pos3, st3, tick, current_slot=120, current_ts=1008)  # type: ignore[arg-type]
+    assert inst3 is not None
+    assert inst3.reason == PositionLifecycleState.EXIT_ALL_SL
+    assert inst3.urgent_zero_ms is True
+
+    # 4. Flat/red pool exits at pos.max_hold_sec (65s), while +6% green pool gets up to 110s
+    pos4 = _filled_pos()
+    st4_red = SimpleNamespace(last_price_sol_per_m=0.049, curve_pct=44.0, live_vwap_sol_per_m=0.049, net10s_sol=0.0)
+    inst4 = esm.evaluate_cohort_tick(pos4, st4_red, tick, current_slot=250, current_ts=1066)  # type: ignore[arg-type]
+    assert inst4 is not None and inst4.reason == PositionLifecycleState.EXIT_ALL_TIMESTOP
+
+    pos5 = _filled_pos()
+    st5_green = SimpleNamespace(last_price_sol_per_m=0.050 * 1.06, curve_pct=48.0, live_vwap_sol_per_m=0.051, net10s_sol=0.5)
+    inst5 = esm.evaluate_cohort_tick(pos5, st5_green, tick, current_slot=250, current_ts=1070)  # type: ignore[arg-type]
+    assert inst5 is None  # green pool stays open past 65s up to 110s
+
+
+def test_pre_buy_holder_token2022_and_cohort_poll_failsafe() -> None:
+    """Regression:
+    1) Unresolved `token_program=""` on Token-2022 mint must still match organic buyer Token-2022 ATA.
+    2) `poll_cohort_offload_ratio` must fallback to Token-2022 ATA and fail-safe (return None) if all ATAs missing.
+    """
+    import base64
+    from pump_aegis.chain.constants import TOKEN_2022_PROGRAM, associated_token_address, bonding_curve_pda
+
+    buyer = str(Keypair().pubkey())
+    whale2 = str(Keypair().pubkey())
+    curve_ata_22 = str(associated_token_address(bonding_curve_pda(MINT), MINT, TOKEN_2022_PROGRAM))
+    buyer_ata_22 = str(associated_token_address(buyer, MINT, TOKEN_2022_PROGRAM))
+
+    def _spl_data(ui_amt: float) -> str:
+        buf = bytearray(72)
+        buf[64:72] = int(ui_amt * 1_000_000).to_bytes(8, "little")
+        return base64.b64encode(bytes(buf)).decode()
+
+    mode = {"case": "token2022_holder"}
+
+    async def transport(url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        m = payload["method"]
+        if m == "getTokenLargestAccounts":
+            return {
+                "result": {
+                    "value": [
+                        {"address": curve_ata_22, "amount": str(700_000_000_000_000)},
+                        {"address": buyer_ata_22, "amount": str(31_000_000_000_000)},  # 3.1% organic Token-2022 buyer
+                    ]
+                }
+            }
+        if m == "getMultipleAccounts":
+            addrs = payload["params"][0]
+            if mode["case"] == "cohort_2022":
+                vals = [
+                    {"data": [_spl_data(50_000_000.0), "base64"], "lamports": 1, "owner": str(TOKEN_2022_PROGRAM)}
+                    if a == buyer_ata_22
+                    else None
+                    for a in addrs
+                ]
+                return {"result": {"value": vals}}
+            return {"result": {"value": [None for _ in addrs]}}
+        return {"result": None}
+
+    rpc = MultiRpcClient([RpcEndpoint("r", "https://rpc.local")], transport=transport)
+    ex = PumpOrderExecutor(WALLET, rpc, TxBroadcaster([], rpc=rpc), BlockhashCache(rpc), ExecutionCfg(), SenderSettings())
+
+    # 1. Empty token_program on Token-2022 mint -> matches buyer's Token-2022 ATA and PASSES
+    ok, reason, _ = asyncio.run(
+        ex.check_pre_buy_holder_safety(MINT, "", observed_buyer_ui={buyer: 31_000_000.0}, has_genesis=True, stealth_min_pct=1.5)
+    )
+    assert ok and reason == ""
+
+    # 2. Cohort poll retries Token-2022 when legacy ATAs are all None -> sees 50M/100M = 0.5 offload (not 1.0!)
+    mode["case"] = "cohort_2022"
+    off = asyncio.run(ex.poll_cohort_offload_ratio(MINT, "", {buyer: 100_000_000.0}))
+    assert off == 0.5
+
+    # 3. Multiple whales all returning None with unknown token_program -> fail-safe None (not false 1.0 dump!)
+    mode["case"] = "all_none"
+    off_none = asyncio.run(ex.poll_cohort_offload_ratio(MINT, "", {buyer: 50_000_000.0, whale2: 50_000_000.0}))
+    assert off_none is None
+
+
+def test_shadow_inner_hold_skips_cohort_rpc_poll_and_diagnostics_session_scope(tmp_path: Path) -> None:
+    """Regression:
+    1) ShadowPaperTrader.maintenance_once skips cohort RPC polling during live HOLDING_INNER.
+    2) build_diagnostic_report(..., since_ts=...) isolates current session from pre-restart history.
+    """
+    from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
+    from pump_aegis.models import PositionLifecycleState
+
+    cfg = StrategyConfig.load()
+    ecfg = ExecutionCfg(cohort_exit_enabled=True)
+    trader = ShadowPaperTrader(cfg, ExitStateMachine(cfg), initial_balance_sol=2.0, exec_cfg=ecfg)
+    st = TokenLiveState(MINT, cfg, ReputationStore(cfg))
+    st.last_price_sol_per_m = 0.050
+    st.token_program = str(TOKEN_PROGRAM)
+
+    card = SignalCard(
+        signal_id="s2",
+        mint=MINT,
+        structure="S1",
+        branch="S1_B_CLEAN_WASHOUT",
+        slot=10,
+        block_time=int(time.time()),
+        elapsed_sec=10,
+        dev_wallet="DEV",
+        has_genesis_mint=True,
+        curve_pct=45.0,
+        peak_curve_pct=45.0,
+        signal_price_sol_per_m=0.050,
+        live_vwap_sol_per_m=0.050,
+        u10s_buyers=10,
+        net10s_sol=3.0,
+        buyer_dispersion=0.80,
+        organic_buyers_count=20,
+        s01_supply_pct=5.0,
+        s01_offload_ratio=0.0,
+        s01_unexited_pct=0.0,
+        live_purity_score=95.0,
+        cabal_hold_pct=0.0,
+        early_float_turnover=0.70,
+        max_buy_slippage_pct=0.10,
+        mm_syndicate_badge=None,
+        target_channels=("BOT",),
+        token_symbol="TEST",
+    )
+    pos = trader.exit_machine.create_pending_position(card, order_sol=0.08)
+    trader.exit_machine.confirm_buy_fill(pos, fill_slot=12, fill_ts=int(time.time()), fill_price_sol_per_m=0.050)
+    pos.anchor_cohort_init = {str(Keypair().pubkey()): 25_000_000.0}
+    trader.active_positions[MINT] = pos
+
+    poll_calls = []
+
+    async def fake_cohort_poll(mint: str, tp: str, init: Dict[str, float]) -> float:
+        poll_calls.append(mint)
+        return 0.0
+
+    async def fake_amm_price(mint: str) -> float:
+        return 0.050
+
+    # Active inner pool -> must NOT fire RPC cohort poll!
+    asyncio.run(trader.maintenance_once({MINT: st}, amm_price_fn=fake_amm_price, cohort_poll_fn=fake_cohort_poll))
+    assert poll_calls == []
+
+    # Outer moonbag -> MUST fire RPC cohort poll!
+    pos.state = PositionLifecycleState.HOLDING_OUTER_MOONBAG
+    asyncio.run(trader.maintenance_once({MINT: st}, amm_price_fn=fake_amm_price, cohort_poll_fn=fake_cohort_poll))
+    assert poll_calls == [MINT]
+
+    # Diagnostics session scoping
+    audit = DiagnosticAuditLogger(tmp_path)
+    audit.record_decision("POSITION_CLOSED", mint="OLD", exit_reason="EXIT_ALL_TP", realized_pnl_pct=50.0)
+    old_lines = (tmp_path / "decisions.jsonl").read_text().splitlines()
+    import json as _json
+    rec0 = _json.loads(old_lines[0])
+    rec0["ts"] = 1_000_000
+    (tmp_path / "decisions.jsonl").write_text(_json.dumps(rec0) + "\n")
+    audit.record_decision("POSITION_CLOSED", mint="NEW", exit_reason="EXIT_ALL_SL", realized_pnl_pct=-12.0)
+
+    rep_all = build_diagnostic_report(tmp_path)
+    rep_sess = build_diagnostic_report(tmp_path, since_ts=1_500_000)
+    assert rep_all["funnel_counts"]["POSITION_CLOSED"] == 2
+    assert rep_sess["funnel_counts"]["POSITION_CLOSED"] == 1
+    assert rep_sess["adverse_selection"]["filled_mean_ev_pct"] == -12.0
+
+

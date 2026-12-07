@@ -313,14 +313,16 @@ class PumpOrderExecutor:
             return True, "", {"accounts": 0}
 
         tp = token_program or str(TOKEN_PROGRAM)
-        curve_ata = str(associated_token_address(bonding_curve_pda(mint), mint, tp))
+        curve_atas = {str(associated_token_address(bonding_curve_pda(mint), mint, tp))}
+        if not token_program:
+            curve_atas.add(str(associated_token_address(bonding_curve_pda(mint), mint, TOKEN_2022_PROGRAM)))
         total_supply_raw = 1_000_000_000 * 1_000_000  # standard 1B * 1e6 pump.fun supply
         non_curve: List[Tuple[str, int]] = []
         for idx, (ata, raw_amt) in enumerate(largest):
-            if ata == curve_ata:
+            if ata in curve_atas:
                 continue
             # Extra safety: if top-1 account holds >15% and matches curve scale when token_program wasn't yet resolved
-            if idx == 0 and raw_amt >= int(total_supply_raw * 0.20) and not any(a == curve_ata for a, _ in largest):
+            if idx == 0 and raw_amt >= int(total_supply_raw * 0.20) and not any(a in curve_atas for a, _ in largest):
                 continue
             non_curve.append((ata, raw_amt))
 
@@ -335,14 +337,17 @@ class PumpOrderExecutor:
         if has_genesis and observed_buyer_ui and stealth_min_pct > 0:
             stealth_min_raw = int(total_supply_raw * (stealth_min_pct / 100.0))
             buyer_ata_raw: Dict[str, int] = {}
+            ata_progs = (tp,) if token_program else (str(TOKEN_PROGRAM), str(TOKEN_2022_PROGRAM))
             for wallet, ui_amt in observed_buyer_ui.items():
                 if ui_amt <= 0 or not wallet:
                     continue
-                try:
-                    b_ata = str(associated_token_address(wallet, mint, tp))
-                    buyer_ata_raw[b_ata] = int(ui_amt * 1_000_000)
-                except Exception:  # noqa: BLE001
-                    continue
+                raw_bought = int(ui_amt * 1_000_000)
+                for prog in ata_progs:
+                    try:
+                        b_ata = str(associated_token_address(wallet, mint, prog))
+                        buyer_ata_raw[b_ata] = max(buyer_ata_raw.get(b_ata, 0), raw_bought)
+                    except Exception:  # noqa: BLE001
+                        continue
             for ata, bal_raw in top10:
                 if bal_raw < stealth_min_raw:
                     continue
@@ -449,7 +454,12 @@ class PumpOrderExecutor:
         init_tot = sum(v for v in anchor_cohort_init.values() if v > 0)
         if init_tot <= 0:
             return None
-        tp = pk(token_program or TOKEN_PROGRAM)
+        resolved_tp = token_program
+        if not resolved_tp:
+            cached = self._meta_cache.get(mint)
+            if cached is not None and cached.token_program:
+                resolved_tp = cached.token_program
+        tp = pk(resolved_tp or TOKEN_PROGRAM)
         mint_pk = pk(mint)
         items = [(w, init_ui) for w, init_ui in anchor_cohort_init.items() if init_ui > 0][:10]
         if not items:
@@ -460,6 +470,19 @@ class PumpOrderExecutor:
         except Exception as exc:  # noqa: BLE001
             log.debug("cohort ATA poll skipped for %s: %s", mint[:8], exc)
             return None
+        if not any(acc is not None and len(acc.data) >= 72 for acc in accs):
+            if not resolved_tp:
+                # Retry once with Token-2022 ATA derivation in case mint is CreateV2/Token-2022
+                try:
+                    atas_22 = [str(associated_token_address(pk(w), mint_pk, TOKEN_2022_PROGRAM)) for w, _ in items]
+                    accs_22 = await self.rpc.get_multiple_accounts(atas_22)
+                    if any(acc is not None and len(acc.data) >= 72 for acc in accs_22):
+                        accs = accs_22
+                    elif len(items) >= 2:
+                        return None
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("cohort Token-2022 ATA fallback skipped for %s: %s", mint[:8], exc)
+                    return None
         rem_ui = 0.0
         sub_init = sum(v for _, v in items)
         for (_w, init_ui), acc in zip(items, accs):

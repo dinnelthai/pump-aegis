@@ -167,11 +167,11 @@ ghost_post_expire_check_sec = 8.0
 # Zero-cost pre-buy Gate L2 & concentration check via free `getTokenLargestAccounts` (replaces paid gRPC for L2)
 pre_buy_holder_check = true
 pre_buy_max_top10_pct = 45.0
-pre_buy_stealth_min_pct = 1.5
+pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
 # Execution alpha guards calibrated on live stream MFE/slippage forensics:
 max_negative_buy_slippage_pct = 0.012
-max_entry_chase_pct = 0.05
+max_entry_chase_pct = 0.075
 live_s1_s2_curve_min_pct = 34.0
 live_s1_s2_curve_max_pct = 62.0
 # 47k-token empirically validated Alpha-1/Alpha-2 + Wave-Whale Cohort Inner->Outer Carry:
@@ -182,7 +182,7 @@ cohort_offload_exit_ratio = 0.20
 cohort_outer_offload_exit_ratio = 0.25
 cohort_derisk_gain_pct = 0.60
 cohort_derisk_sell_fraction = 0.60
-cohort_catastrophe_sl_pct = 0.26
+cohort_catastrophe_sl_pct = 0.18
 
 # ------------------------------------------------------------------------------
 # Risk & Calibrated Position Sizing (60-Day Empirical Calibration):

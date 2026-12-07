@@ -54,6 +54,9 @@ class LiveBotRunner:
         self.engine: Optional[PumpAegisEngine] = None
         self.stream: Optional[MultiSourceStream] = None
         self._tasks: List[asyncio.Task] = []
+        self._http_server: Optional[Any] = None
+        self._http_task: Optional[asyncio.Task] = None
+        self.started_ts: int = 0
         self._stopping = asyncio.Event()
 
     # ------------------------------------------------------------------ assembly
@@ -234,6 +237,9 @@ class LiveBotRunner:
         if self.engine is None:
             self.build()
         assert self.engine is not None
+        self.started_ts = int(time.time())
+        if self.audit is not None:
+            self.audit.record_decision("SESSION_START", mode=self.mode)
         loop = asyncio.get_running_loop()
         if self.trader is not None and self.mode != "shadow":
             assert self.executor is not None and self.blockhash is not None
@@ -256,10 +262,19 @@ class LiveBotRunner:
             app = create_signal_app(self.engine)
             app.state.runner = self
             server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
-            self._tasks.append(loop.create_task(server.serve(), name="http"))
+            self._http_server = server
+            self._http_task = loop.create_task(server.serve(), name="http")
+            self._tasks.append(self._http_task)
 
     async def shutdown(self, flatten: bool = False) -> None:
         self._stopping.set()
+        if self._http_server is not None:
+            self._http_server.should_exit = True
+            if self._http_task is not None and not self._http_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(self._http_task), timeout=2.0)
+                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
         if self.trader is not None and self.mode != "shadow":
             self.trader.stop()  # no new entries
             if flatten:

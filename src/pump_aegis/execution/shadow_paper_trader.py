@@ -366,6 +366,8 @@ class ShadowPaperTrader:
             order_size = dec.order_sol
             self.risk.record_entry()
         pos = self.exit_machine.create_pending_position(card, order_sol=order_size)
+        if state is not None and state.token_program:
+            pos.token_program = state.token_program
         if ecfg is not None and float(getattr(ecfg, "max_entry_chase_pct", 0.0)) > 0:
             pos.max_buy_slippage_pct = min(pos.max_buy_slippage_pct, float(ecfg.max_entry_chase_pct))
         tracker = _PendingFillTracker(pos=pos)
@@ -586,7 +588,7 @@ class ShadowPaperTrader:
                 outer_offload_exit_ratio=float(getattr(self.exec_cfg, "cohort_outer_offload_exit_ratio", 0.25)),
                 derisk_gain_pct=float(getattr(self.exec_cfg, "cohort_derisk_gain_pct", 0.60)),
                 derisk_sell_fraction=float(getattr(self.exec_cfg, "cohort_derisk_sell_fraction", 0.60)),
-                catastrophe_sl_pct=float(getattr(self.exec_cfg, "cohort_catastrophe_sl_pct", 0.26)),
+                catastrophe_sl_pct=float(getattr(self.exec_cfg, "cohort_catastrophe_sl_pct", 0.18)),
             )
         else:
             self.exit_machine.evaluate_tick(pos_active, state, tick_res, slot, block_time)
@@ -796,8 +798,19 @@ class ShadowPaperTrader:
 
         for mint, pos in list(self.active_positions.items()):
             st = engine_pools.get(mint)
+            if not pos.token_program and st is not None and st.token_program:
+                pos.token_program = st.token_program
+            # Only RPC-poll cohort ATAs for outer moonbags / graduated / missing inner streams;
+            # live inner curves already update `compute_cohort_offload_ratio()` in 0ms on every WS swap.
+            need_cohort_rpc = (
+                pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG
+                or st is None
+                or st.is_outer_pool
+                or st.is_graduated
+            )
             if (
                 should_poll_amm
+                and need_cohort_rpc
                 and cohort_poll_fn is not None
                 and self.exec_cfg is not None
                 and getattr(self.exec_cfg, "cohort_exit_enabled", False)
@@ -834,9 +847,37 @@ class ShadowPaperTrader:
                             self._on_closed(pos, True)
                             updated_out.append(pos)
             elif pos.state == PositionLifecycleState.HOLDING_INNER:
+                ref_p = (st.last_price_sol_per_m if st is not None and st.last_price_sol_per_m > 0 else self._last_prices.get(mint)) or pos.fill_price_sol_per_m
+                cohort_on = bool(self.exec_cfg is not None and getattr(self.exec_cfg, "cohort_exit_enabled", False))
+                req_off = (
+                    float(getattr(self.exec_cfg, "cohort_outer_offload_exit_ratio", 0.25))
+                    if pos.inner_tp1_done
+                    else float(getattr(self.exec_cfg, "cohort_offload_exit_ratio", 0.20))
+                ) if cohort_on else 1.0
+                if cohort_on and need_cohort_rpc and pos.anchor_cohort_init and pos.anchor_offload_ratio >= req_off:
+                    if pos.pending_exit is None:
+                        self.exit_machine._issue_exit(
+                            pos=pos,
+                            reason=PositionLifecycleState.EXIT_ALL_EMERGENCY,
+                            sell_fraction=pos.remaining_fraction,
+                            slot=st.last_event_slot if st is not None else 0,
+                            ts=now,
+                            price=max(1e-9, ref_p),
+                            urgent=True,
+                            note=f"Shadow polled cohort offload={pos.anchor_offload_ratio:.0%} >= {req_off:.0%}",
+                        )
+                    self.exit_machine.confirm_exit_fill(pos, exit_slot=st.last_event_slot if st is not None else 0, exit_ts=now, exit_price_sol_per_m=max(1e-9, ref_p))
+                    self.active_positions.pop(mint, None)
+                    self._on_closed(pos, st.is_graduated if st is not None else False)
+                    updated_out.append(pos)
+                    continue
                 hold_elapsed = (now - pos.fill_ts) if pos.fill_ts > 0 else 0
-                if pos.fill_ts > 0 and hold_elapsed > pos.max_hold_sec + 30:
-                    ref_p = (st.last_price_sol_per_m if st is not None and st.last_price_sol_per_m > 0 else self._last_prices.get(mint)) or pos.fill_price_sol_per_m
+                stagnant_limit = (
+                    max(pos.max_hold_sec, 110)
+                    if (cohort_on and pos.fill_price_sol_per_m > 0 and ref_p >= pos.fill_price_sol_per_m * 1.05)
+                    else pos.max_hold_sec
+                )
+                if pos.fill_ts > 0 and hold_elapsed > stagnant_limit + 15:
                     if pos.pending_exit is None:
                         self.exit_machine._issue_exit(
                             pos=pos,

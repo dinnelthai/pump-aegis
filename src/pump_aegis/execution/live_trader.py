@@ -885,8 +885,16 @@ class LiveTrader:
             if mint in self._sell_inflight:
                 continue
             ecfg = self.live_cfg.execution
+            st_live = (engine_pools or {}).get(mint) or self._states.get(mint)
+            need_cohort_rpc = (
+                pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG
+                or st_live is None
+                or st_live.is_outer_pool
+                or st_live.is_graduated
+            )
             if (
                 ecfg.cohort_exit_enabled
+                and need_cohort_rpc
                 and pos.anchor_cohort_init
                 and hasattr(self.executor, "poll_cohort_offload_ratio")
             ):

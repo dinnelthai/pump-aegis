@@ -135,7 +135,7 @@ class ExecutionCfg:
     ghost_post_expire_check_sec: float = 8.0
     pre_buy_holder_check: bool = True
     pre_buy_max_top10_pct: float = 45.0
-    pre_buy_stealth_min_pct: float = 1.5
+    pre_buy_stealth_min_pct: float = 4.0
     pre_buy_holder_check_timeout_sec: float = 1.0
     # Live/Shadow execution alpha guards calibrated on real VPS stream forensics:
     # - Abort pending buys if price already broke down > 1.2% below signal price (0% win rate falling-knife filter)
@@ -153,7 +153,7 @@ class ExecutionCfg:
     cohort_outer_offload_exit_ratio: float = 0.25
     cohort_derisk_gain_pct: float = 0.60
     cohort_derisk_sell_fraction: float = 0.60
-    cohort_catastrophe_sl_pct: float = 0.26
+    cohort_catastrophe_sl_pct: float = 0.18
 
 
 @dataclass

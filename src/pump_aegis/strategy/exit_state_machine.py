@@ -344,7 +344,7 @@ class ExitStateMachine:
         outer_offload_exit_ratio: float = 0.25,
         derisk_gain_pct: float = 0.60,
         derisk_sell_fraction: float = 0.60,
-        catastrophe_sl_pct: float = 0.26,
+        catastrophe_sl_pct: float = 0.18,
     ) -> Optional[ExitInstruction]:
         """47k-token empirically validated Cohort-Driven Inner -> Outer Exit State Machine.
 
@@ -463,10 +463,12 @@ class ExitStateMachine:
                     note=f"Cohort de-risk +{derisk_gain_pct:.0%}: lock {derisk_sell_fraction:.0%}, carry {1.0 - derisk_sell_fraction:.0%} runner",
                 )
 
-            # [6] Buy-Side Orderflow Exhaustion Pre-Dump Guard (X3)
-            hold_sec = max(0, current_ts - pos.fill_ts) if pos.fill_ts > 0 else 0
-            vwap = getattr(state, "live_vwap_sol_per_m", 0.0)
-            if hold_sec >= 15 and getattr(state, "net10s_sol", 0.0) <= -1.5 and vwap > 0 and price < vwap * 0.96:
+            # [5b] Breakeven Profit Ratchet (MFE >= +18% -> lock >= +3% floor urgently before dump!)
+            if (
+                ex_cfg.breakeven_activate_pct > 0.0
+                and pos.peak_price_sol_per_m >= pos.fill_price_sol_per_m * (1.0 + ex_cfg.breakeven_activate_pct)
+                and price <= pos.fill_price_sol_per_m * (1.0 + ex_cfg.breakeven_lock_pct)
+            ):
                 return self._issue_exit(
                     pos=pos,
                     reason=PositionLifecycleState.EXIT_ALL_TRAIL,
@@ -474,11 +476,27 @@ class ExitStateMachine:
                     slot=current_slot,
                     ts=current_ts,
                     price=price,
-                    urgent=False,
+                    urgent=True,
+                    note=f"Cohort breakeven ratchet (+{ex_cfg.breakeven_activate_pct * 100:.0f}% -> +{ex_cfg.breakeven_lock_pct * 100:.0f}%) triggered",
+                )
+
+            # [6] Buy-Side Orderflow Exhaustion Pre-Dump Guard (X3)
+            hold_sec = max(0, current_ts - pos.fill_ts) if pos.fill_ts > 0 else 0
+            vwap = getattr(state, "live_vwap_sol_per_m", 0.0)
+            if hold_sec >= 15 and getattr(state, "net10s_sol", 0.0) <= -1.5 and vwap > 0 and price < vwap * 0.96:
+                is_underwater = price < pos.fill_price_sol_per_m
+                return self._issue_exit(
+                    pos=pos,
+                    reason=PositionLifecycleState.EXIT_ALL_SL if is_underwater else PositionLifecycleState.EXIT_ALL_TRAIL,
+                    sell_fraction=pos.remaining_fraction,
+                    slot=current_slot,
+                    ts=current_ts,
+                    price=price,
+                    urgent=is_underwater,
                     note="Orderflow exhaustion break (<0.96x VWAP & net10s <= -1.5 SOL)",
                 )
 
-            # [7] Wide Catastrophe Floor (-26%) & Dead-Pool Stagnant Stop (110s < +10%)
+            # [7] Hard Stop-Loss Floor (-18% default) & Dead-Pool Stagnant Stop (65s/75s if flat/red; 110s if +5%..+10%)
             if price <= pos.fill_price_sol_per_m * (1.0 - catastrophe_sl_pct):
                 return self._issue_exit(
                     pos=pos,
@@ -488,9 +506,14 @@ class ExitStateMachine:
                     ts=current_ts,
                     price=price,
                     urgent=True,
-                    note=f"Catastrophe floor -{catastrophe_sl_pct:.0%} hit",
+                    note=f"Cohort SL floor -{catastrophe_sl_pct:.0%} hit",
                 )
-            if hold_sec >= max(pos.max_hold_sec, 110) and price < pos.fill_price_sol_per_m * 1.10:
+            stagnant_sec = (
+                max(pos.max_hold_sec, 110)
+                if price >= pos.fill_price_sol_per_m * 1.05
+                else pos.max_hold_sec
+            )
+            if hold_sec >= stagnant_sec and price < pos.fill_price_sol_per_m * 1.10:
                 return self._issue_exit(
                     pos=pos,
                     reason=PositionLifecycleState.EXIT_ALL_TIMESTOP,
@@ -499,7 +522,7 @@ class ExitStateMachine:
                     ts=current_ts,
                     price=price,
                     urgent=False,
-                    note="Stagnant pool time-stop",
+                    note=f"Stagnant pool time-stop ({stagnant_sec}s)",
                 )
             return None
 
