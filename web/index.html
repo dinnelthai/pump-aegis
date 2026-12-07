@@ -593,18 +593,30 @@
         </div>
       </div>
 
-      <!-- COL 2: ACTIVE POSITIONS -->
+      <!-- COL 2: ACTIVE POSITIONS & RECENT CLOSED TRADES -->
       <div class="omega-panel panel-pad">
         <div class="panel-head">
           <div class="panel-title">
             <span class="dot" style="background:#ffb800;box-shadow:0 0 8px #ffb800"></span>
-            <span>实盘持仓与出场状态机</span>
+            <span>实盘持仓 &amp; 成交战绩</span>
           </div>
-          <span id="active-count-badge" class="badge badge-emerald mono">0 ACTIVE</span>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <span id="active-count-badge" class="badge badge-emerald mono">0 持仓</span>
+            <span id="closed-count-badge" class="badge badge-cyan mono">0 已结</span>
+          </div>
         </div>
-        <div id="active-positions-list" class="scroll-list">
-          <div class="sub-card mono" style="text-align:center;color:#64748b;padding:28px 12px;font-size:11px;">
-            当前无活跃持仓 · 0ms 内部人偷卖锁存就绪
+        <div id="active-positions-list" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="sub-card mono" style="text-align:center;color:#6ee7b7;padding:9px 12px;font-size:11px;border-color:rgba(0,255,163,0.22)">
+            ● 当前空仓待命 · 监听下一笔 S1/S2 脉冲 · 0ms 防偷卖就绪
+          </div>
+        </div>
+        <div class="mono" style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#94a3b8;margin:11px 2px 6px;">
+          <span>最新成交战绩流水 (RECENT TRADES)</span>
+          <span id="closed-pnl-sum" style="color:#6ee7b7;font-weight:800">--</span>
+        </div>
+        <div id="closed-trades-feed" class="scroll-list" style="max-height:330px;">
+          <div class="sub-card mono" style="text-align:center;color:#64748b;padding:20px 12px;font-size:11px;">
+            等待首笔平仓战绩…
           </div>
         </div>
       </div>
@@ -1262,16 +1274,18 @@
       el.innerHTML = signals.slice(0, 25).map(s => renderSignalCard(s, false)).join('');
     }
 
-    function renderActivePositions(active) {
+    function renderActivePositions(active, pending = []) {
       const el = document.getElementById('active-positions-list');
-      document.getElementById('active-count-badge').textContent = (active?.length || 0) + ' ACTIVE';
-      if (!active || !active.length) {
-        el.innerHTML = `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:28px 12px;font-size:11px;">当前无活跃持仓 · 0ms 内部人偷卖锁存就绪</div>`;
+      const actLen = active?.length || 0;
+      const pendLen = pending?.length || 0;
+      document.getElementById('active-count-badge').textContent = pendLen > 0 ? `${actLen} 持仓 · ${pendLen} 挂单` : `${actLen} 持仓`;
+      if (!actLen && !pendLen) {
+        el.innerHTML = `<div class="sub-card mono" style="text-align:center;color:#6ee7b7;padding:9px 12px;font-size:11px;border-color:rgba(0,255,163,0.22)">● 当前空仓待命 · 监听下一笔 S1/S2 脉冲 · 0ms 防偷卖就绪</div>`;
         liveMoonbagMint = null;
         return;
       }
       // Sync highest outer moonbag into Moonbag Hero panel if present
-      const outer = active.find(p => p.state === 'HOLDING_OUTER_MOONBAG');
+      const outer = (active || []).find(p => p.state === 'HOLDING_OUTER_MOONBAG');
       if (outer && outer.outer_open_price > 0) {
         liveMoonbagMint = outer.mint;
         const curP = outer.outer_last_price_sol_per_m || outer.outer_peak_price || outer.outer_open_price;
@@ -1281,9 +1295,26 @@
         document.getElementById('moon-tag').textContent = 'LIVE OUTER 40%';
         moonTargetMax = Math.max(5, Math.ceil(peakM * 1.25));
         moonSeries = [1.0, Math.max(1.0, peakM * 0.45), Math.max(1.0, peakM * 0.78), peakM, mult];
+      } else {
+        liveMoonbagMint = null;
       }
 
-      el.innerHTML = active.map(p => {
+      const pendCards = (pending || []).map(p => {
+        const sym = tokenLabel(p.token_symbol, p.mint);
+        return `
+          <div class="sub-card mono" style="border-color:rgba(0,229,255,0.5);padding:9px 11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge badge-cyan">⚡ 撮合中</span>
+                <strong style="color:#fff">${esc(sym)}</strong>
+                <span style="font-size:10px;color:#94a3b8">${esc(p.branch || p.structure)}</span>
+              </div>
+              <span style="color:#67e8f9;font-size:11px;font-weight:800">${Number(p.order_sol||0).toFixed(3)}◎</span>
+            </div>
+          </div>`;
+      });
+
+      const actCards = (active || []).map(p => {
         const isOuter = p.state === 'HOLDING_OUTER_MOONBAG';
         const sym = tokenLabel(p.token_symbol, p.mint);
         const curve = Number(p.live_curve_pct || 0);
@@ -1311,6 +1342,74 @@
               <button onclick="closeSinglePosition('${esc(p.mint)}','${esc(sym)}')" class="btn btn-danger" style="padding:3px 9px;font-size:10px;">单币市价平仓</button>
             </div>
           </div>`;
+      });
+
+      el.innerHTML = [...pendCards, ...actCards].join('');
+    }
+
+    function fmtExitReason(r) {
+      const s = String(r || '');
+      if (s.includes('TP')) return '🎯 止盈落袋';
+      if (s.includes('TRAIL')) return '📈 移动止盈';
+      if (s.includes('EMERGENCY')) return '⚡ 0ms 防砸抢跑';
+      if (s.includes('DANGER_94')) return '🚨 94% 危险清仓';
+      if (s.includes('TIMESTOP')) return '⏱ 时间止损';
+      if (s.includes('SL')) return '🛡 触发止损';
+      return s || 'CLOSED';
+    }
+
+    function fmtTradeTime(ts) {
+      if (!ts) return '';
+      const d = new Date(Number(ts) * 1000);
+      return d.toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    function renderClosedTradesMain(closed, totalTradesCount, totalNetSol) {
+      const feed = document.getElementById('closed-trades-feed');
+      const cntBadge = document.getElementById('closed-count-badge');
+      const sumLbl = document.getElementById('closed-pnl-sum');
+      const totalN = totalTradesCount ?? (closed?.length || 0);
+      if (cntBadge) cntBadge.textContent = `${totalN} 已结`;
+      const fbBtn = document.getElementById('tab-btn-fills');
+      if (fbBtn) fbBtn.textContent = totalN > 0 ? `链上回执 (${totalN})` : '链上回执';
+      if (sumLbl && totalNetSol !== undefined) {
+        const ns = Number(totalNetSol || 0);
+        sumLbl.textContent = `累计 ${ns >= 0 ? '+' : ''}${ns.toFixed(3)}◎`;
+        sumLbl.style.color = ns >= 0 ? '#6ee7b7' : '#fda4af';
+      }
+      if (!closed || !closed.length) {
+        feed.innerHTML = `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:20px 12px;font-size:11px;">等待首笔平仓战绩…</div>`;
+        return;
+      }
+      feed.innerHTML = closed.slice(0, 40).map(p => {
+        const sym = tokenLabel(p.token_symbol, p.mint);
+        const net = Number(p.realized_net_sol || 0);
+        const pct = Number(p.realized_pnl_pct || 0);
+        const win = net >= 0;
+        const holdSec = (p.exit_ts && p.fill_ts) ? Math.max(0, Number(p.exit_ts) - Number(p.fill_ts)) : null;
+        const entryP = Number(p.fill_price_sol_per_m || p.signal_price_sol_per_m || 0);
+        const peakP = Number(p.peak_price_sol_per_m || 0);
+        const peakPct = (entryP > 0 && peakP > 0) ? ((peakP / entryP - 1) * 100) : 0;
+        const mint = p.mint || '';
+        return `
+          <div class="sub-card mono" style="padding:9px 11px;border-color:${win ? 'rgba(0,255,163,0.38)' : 'rgba(255,42,95,0.32)'}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="badge ${win ? 'badge-emerald' : 'badge-rose'}">${win ? '+' : ''}${pct.toFixed(1)}%</span>
+                <strong style="color:#fff;font-size:12px">${esc(sym)}</strong>
+                <span style="font-size:10px;color:#94a3b8">${esc(p.branch || p.structure)}</span>
+              </div>
+              <strong style="color:${win ? '#00ffa3' : '#fda4af'};font-size:12px">${win ? '+' : ''}${net.toFixed(4)}◎</strong>
+            </div>
+            <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#94a3b8;flex-wrap:wrap;gap:4px;">
+              <span>${fmtExitReason(p.exit_reason || p.state)} · 仓位 ${Number(p.order_sol||0).toFixed(2)}◎${holdSec !== null ? ` · 持仓 ${holdSec}s` : ''}${peakPct > 0.5 ? ` · 峰值 +${peakPct.toFixed(0)}%` : ''}</span>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span style="color:#64748b">${fmtTradeTime(p.exit_ts)}</span>
+                <a class="chip-link" target="_blank" rel="noopener" href="https://gmgn.ai/sol/token/${encodeURIComponent(mint)}">GMGN</a>
+                <a class="chip-link" target="_blank" rel="noopener" href="https://pump.fun/coin/${encodeURIComponent(mint)}">Pump</a>
+              </div>
+            </div>
+          </div>`;
       }).join('');
     }
 
@@ -1329,6 +1428,8 @@
       document.getElementById('kpi-blocked').textContent = total.toLocaleString();
       document.getElementById('gate-total-lbl').textContent = total.toLocaleString();
       document.getElementById('kpi-l1b').textContent = Number(counts.L1B_BURNER_BRIDGE || 0).toLocaleString();
+      const gbBtn = document.getElementById('tab-btn-gates');
+      if (gbBtn) gbBtn.textContent = total > 0 ? `排雷盾 (${total})` : '六道排雷盾';
 
       const rows = [
         { k:'L1B_BURNER_BRIDGE', lbl:'L1b 换壳团伙 & 二跳暗转', grad:'linear-gradient(90deg,#ff2a5f,#ffb800)', color:'#fda4af' },
@@ -1384,6 +1485,8 @@
 
     function renderAttribution(branches) {
       const el = document.getElementById('tab-attr');
+      const abBtn = document.getElementById('tab-btn-attr');
+      if (abBtn) abBtn.textContent = (branches?.length || 0) > 0 ? `分支归因 (${branches.length})` : '分支归因';
       const head = `<div class="mono" style="display:grid;grid-template-columns:1.5fr 0.6fr 0.9fr 0.7fr;font-size:10px;color:#64748b;padding:0 8px;"><span>分支</span><span style="text-align:right">笔数</span><span style="text-align:right">均值EV</span><span style="text-align:right">PF</span></div>`;
       if (!branches || !branches.length) {
         el.innerHTML = head + `<div class="sub-card mono" style="text-align:center;color:#64748b;padding:20px;font-size:11px;">暂无已平仓归因数据（回放或实盘平仓后自动统计）</div>`;
@@ -1421,7 +1524,7 @@
       document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sum.grad_rate_pct||0).toFixed(1)}%`;
     }
 
-    function syncRealEquityAndPeak(active, closed) {
+    function syncRealEquityAndPeak(active, closed, equityCurve) {
       if (demoModeActive) return;
       // 1. Compute real best multiple across all active + closed positions
       let bestMult = 0;
@@ -1450,15 +1553,18 @@
         document.getElementById('kpi-floor').textContent = '-22% 移动止盈';
       }
 
-      // 2. Build chronological real equity curve from closed positions
-      const chron = [...(closed || [])].reverse();
-      let eq = simInitSol;
-      const eqArr = [simInitSol];
-      chron.forEach(p => {
-        eq += Number(p.realized_net_sol || 0);
-        eqArr.push(Number(eq.toFixed(4)));
-      });
-      if (eqArr.length === 1) eqArr.push(simInitSol);
+      // 2. Build full chronological real equity curve (prefer exact full-history server curve)
+      let eqArr = Array.isArray(equityCurve) && equityCurve.length >= 2 ? equityCurve.map(Number) : null;
+      if (!eqArr) {
+        const chron = [...(closed || [])].reverse();
+        let eq = simInitSol;
+        eqArr = [simInitSol];
+        chron.forEach(p => {
+          eq += Number(p.realized_net_sol || 0);
+          eqArr.push(Number(eq.toFixed(4)));
+        });
+        if (eqArr.length === 1) eqArr.push(simInitSol);
+      }
       realEquitySeries = eqArr;
 
       if (!liveMoonbagMint) {
@@ -1533,41 +1639,54 @@
         </div>`).join('');
     }
 
-    let _fpActive = '', _fpFills = '', _fpAttr = '', _fpGates = '', _fpRecent = '';
+    let _fpActive = '', _fpFills = '', _fpAttr = '', _fpGates = '', _fpRecent = '', _fpSignals = '';
     async function pollBackend() {
       if (document.hidden) return;
       try {
         const r = await fetch('/api/dashboard');
         if (!r.ok) return;
         const d = await r.json();
+        let sumObj = {};
         if (d.status) {
           const gSig = JSON.stringify(d.status.lethal_gates || {});
           if (gSig !== _fpGates) { _fpGates = gSig; renderGates(d.status.lethal_gates); }
           document.getElementById('hdr-pools').textContent = d.status.active_pools_in_ram ?? 0;
           document.getElementById('hdr-schema').textContent = d.status.schema_version || '2.2.0';
-          const sum = d.status.live_trading || d.status.shadow_trading || {};
-          const pnl = Number(sum.total_net_sol || 0);
+          const watchSize = d.status.reputation?.syndicate_wallets_total;
+          if (watchSize) document.getElementById('hdr-watch').textContent = Number(watchSize).toLocaleString();
+          sumObj = d.status.live_trading || d.status.shadow_trading || {};
+          const pnl = Number(sumObj.total_net_sol || 0);
           const pnlEl = document.getElementById('kpi-pnl');
           pnlEl.textContent = (pnl >= 0 ? '+' : '') + pnl.toFixed(3);
           pnlEl.className = pnl >= 0 ? 'glow-1' : 'glow-danger';
-          document.getElementById('kpi-wr').textContent = `胜率 ${Number(sum.win_rate_pct||0).toFixed(1)}% · ${sum.closed_trades||0} 笔成交`;
-          document.getElementById('kpi-pf').textContent = Number(sum.profit_factor || 0).toFixed(2);
-          document.getElementById('kpi-ev').textContent = `${Number(sum.mean_ev_pct||0)>=0?'+':''}${Number(sum.mean_ev_pct||0).toFixed(1)}% EV`;
-          document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sum.grad_rate_pct||0).toFixed(1)}%`;
+          document.getElementById('kpi-wr').textContent = `胜率 ${Number(sumObj.win_rate_pct||0).toFixed(1)}% · ${sumObj.closed_trades||0} 笔成交`;
+          document.getElementById('kpi-pf').textContent = Number(sumObj.profit_factor || 0).toFixed(2);
+          document.getElementById('kpi-ev').textContent = `${Number(sumObj.mean_ev_pct||0)>=0?'+':''}${Number(sumObj.mean_ev_pct||0).toFixed(1)}% EV`;
+          document.getElementById('kpi-grad').textContent = `外盘毕业率 ${Number(sumObj.grad_rate_pct||0).toFixed(1)}%`;
         }
         if (d.live) applyLiveSnapshot(d.live);
 
-        const aSig = JSON.stringify(d.active || []);
-        if (aSig !== _fpActive) { _fpActive = aSig; renderActivePositions(d.active || []); }
+        const maxSlot = Math.max(Number(d.signals?.[0]?.slot || 0), Number(d.recent_blocks?.[0]?.slot || 0));
+        if (maxSlot > 0) document.getElementById('hdr-slot').textContent = '#' + maxSlot.toLocaleString();
 
-        const fSig = JSON.stringify([(d.live?.recent_orders || []).length, (d.closed || []).length, d.closed?.[0]?.mint, d.closed?.[0]?.realized_net_sol]);
+        const sSig = JSON.stringify([d.signals?.length || 0, d.signals?.[0]?.mint, d.signals?.[0]?.slot]);
+        if (sSig !== _fpSignals && d.signals?.length) {
+          _fpSignals = sSig;
+          renderSignalsList(d.signals);
+        }
+
+        const aSig = JSON.stringify([d.active || [], d.pending || []]);
+        if (aSig !== _fpActive) { _fpActive = aSig; renderActivePositions(d.active || [], d.pending || []); }
+
+        const fSig = JSON.stringify([(d.live?.recent_orders || []).length, (d.closed || []).length, sumObj.closed_trades, d.closed?.[0]?.mint, d.closed?.[0]?.realized_net_sol]);
         if (fSig !== _fpFills) {
           _fpFills = fSig;
+          renderClosedTradesMain(d.closed || [], sumObj.closed_trades, sumObj.total_net_sol);
           renderFills(d.live?.recent_orders || [], d.closed || []);
-          syncRealEquityAndPeak(d.active || [], d.closed || []);
+          syncRealEquityAndPeak(d.active || [], d.closed || [], d.equity_curve);
           drawMoon(performance.now());
         } else if (d.active?.length) {
-          syncRealEquityAndPeak(d.active || [], d.closed || []);
+          syncRealEquityAndPeak(d.active || [], d.closed || [], d.equity_curve);
         }
 
         const atSig = JSON.stringify(d.branches || []);
@@ -1599,8 +1718,13 @@
           if (msg.type === 'INIT') {
             applyStatusSnapshot(msg.data.status);
             renderSignalsList(msg.data.signals || []);
-            renderActivePositions(msg.data.active_positions || []);
+            renderActivePositions(msg.data.active_positions || [], msg.data.pending_positions || []);
+            const stSum = msg.data.status?.live_trading || msg.data.status?.shadow_trading || {};
+            renderClosedTradesMain(msg.data.positions || [], stSum.closed_trades, stSum.total_net_sol);
+            renderFills([], msg.data.positions || []);
+            syncRealEquityAndPeak(msg.data.active_positions || [], msg.data.positions || [], msg.data.equity_curve);
             renderAttribution(msg.data.attribution || []);
+            renderRecentGateBlocks(msg.data.gates || []);
           } else if (msg.type === 'STATUS') {
             applyStatusSnapshot(msg.data);
           } else if (msg.type === 'SIGNAL') {

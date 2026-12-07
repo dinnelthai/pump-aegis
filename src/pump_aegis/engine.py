@@ -6,6 +6,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+import orjson
 import polars as pl
 
 from pump_aegis.config import HotReloadConfigManager, StrategyConfig
@@ -297,6 +298,110 @@ class PumpAegisEngine:
     def persist_reputation_snapshot(self, force: bool = False) -> bool:
         """Persist incremental ReputationStore state (L1 devs, LIVE_SYN_* bridges, SERIAL_RUGGERs) to SQLite."""
         return self.graph_updater.persist_reputation_if_configured(force=force)
+
+    def hydrate_from_audit_logs(self, log_dir: str | Path) -> Dict[str, int]:
+        """Rehydrate UI signal feed, gate block counters/history, and missing trade symbols from JSONL logs on restart."""
+        ldir = Path(log_dir)
+        dec_path = ldir / "decisions.jsonl"
+        gate_path = ldir / "gate_blocks.jsonl"
+        sym_map: Dict[str, tuple[str, str]] = {}
+        restored_signals = 0
+        restored_gates = 0
+
+        if dec_path.exists():
+            try:
+                lines = dec_path.read_bytes().splitlines()[-1200:]
+                sig_rows: List[Dict[str, Any]] = []
+                for raw in lines:
+                    if not raw.strip():
+                        continue
+                    try:
+                        r = orjson.loads(raw)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    mint = str(r.get("mint") or "")
+                    sym = str(r.get("symbol") or "")
+                    name = str(r.get("name") or "")
+                    if mint and sym:
+                        prev_sym, prev_name = sym_map.get(mint, ("", ""))
+                        sym_map[mint] = (sym or prev_sym, name or prev_name)
+                    if r.get("event") == "SIGNAL_EMITTED" and mint:
+                        sig_rows.append(
+                            {
+                                "signal_id": f"HIST_{r.get('slot', 0)}_{r.get('structure', '')}",
+                                "mint": mint,
+                                "token_symbol": sym,
+                                "token_name": name,
+                                "structure": str(r.get("structure") or ""),
+                                "branch": str(r.get("branch") or ""),
+                                "slot": int(r.get("slot") or 0),
+                                "block_time": int(r.get("ts") or 0),
+                                "curve_pct": float(r.get("curve_pct") or 0.0),
+                                "signal_price_sol_per_m": float(r.get("price") or 0.0),
+                                "live_vwap_sol_per_m": float(r.get("vwap") or 0.0),
+                                "u10s_buyers": int(r.get("u10s_buyers") or 0),
+                                "net10s_sol": float(r.get("net10s_sol") or 0.0),
+                                "s01_unexited_pct": float(r.get("s01_unexited_pct") or 0.0),
+                                "live_purity_score": float(r.get("purity") or 0.0),
+                                "target_channels": list(r.get("channels") or []),
+                            }
+                        )
+                for item in sig_rows[-self.signal_hub.signals_history.maxlen :]:  # type: ignore[index]
+                    self.signal_hub.signals_history.appendleft(item)
+                    restored_signals += 1
+            except Exception:  # noqa: BLE001
+                pass
+
+        for pos in getattr(self.trader, "closed_positions", []):
+            if not pos.token_symbol and pos.mint in sym_map:
+                pos.token_symbol, pos.token_name = sym_map[pos.mint]
+
+        if gate_path.exists():
+            try:
+                glines = gate_path.read_bytes().splitlines()[-5000:]
+                recent_g: List[Dict[str, Any]] = []
+                for raw in glines:
+                    if not raw.strip():
+                        continue
+                    try:
+                        g = orjson.loads(raw)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    mint = str(g.get("mint") or "")
+                    gate_str = str(g.get("gate") or "")
+                    if not mint or not gate_str:
+                        continue
+                    try:
+                        code = LethalGateCode(gate_str)
+                    except ValueError:
+                        continue
+                    self.gate_telemetry.evaluated_mints.add(mint)
+                    if code != LethalGateCode.NONE:
+                        self.gate_telemetry.blocked_by_gate[code].add(mint)
+                        if code == LethalGateCode.L1B_BURNER_BRIDGE and "prior=0" in str(g.get("detail") or ""):
+                            self.gate_telemetry.unmasked_fresh_burner_devs.add(mint)
+                    self._logged_blocked_mints[mint] = None
+                    self._logged_blocked_mints.move_to_end(mint)
+                    while len(self._logged_blocked_mints) > self._MAX_LOGGED_BLOCKED:
+                        self._logged_blocked_mints.popitem(last=False)
+                    recent_g.append(
+                        {
+                            "mint": mint,
+                            "gate": gate_str,
+                            "detail": str(g.get("detail") or ""),
+                            "curve_pct": float(g.get("curve_pct") or 0.0),
+                            "slot": int(g.get("slot") or 0),
+                            "token_symbol": str(g.get("symbol") or sym_map.get(mint, ("", ""))[0]),
+                            "token_name": sym_map.get(mint, ("", ""))[1],
+                        }
+                    )
+                    restored_gates += 1
+                for item in recent_g[-self.signal_hub.gate_blocks_history.maxlen :]:  # type: ignore[index]
+                    self.signal_hub.gate_blocks_history.appendleft(item)
+            except Exception:  # noqa: BLE001
+                pass
+
+        return {"restored_signals": restored_signals, "restored_gates": restored_gates}
 
     def sweep_dormant_pools(self, now_ts: int, run_graph_updates: bool = True) -> int:
         """Archive pools silent >= 15 minutes (`900s`), settle residual positions, and free RAM."""

@@ -122,6 +122,7 @@ class LiveBotRunner:
             audit=self.audit,
         )
         self.engine.trading_mode = self.mode
+        self.engine.hydrate_from_audit_logs(data_root / "logs")
         for p_dict in reversed(self.store.list_positions(limit=2000)):
             m = str(p_dict.get("mint") or "")
             if m and (int(p_dict.get("fill_ts") or 0) > 0 or p_dict.get("state") not in ("IDLE", "", None)):

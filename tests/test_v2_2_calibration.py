@@ -695,3 +695,51 @@ def test_overnight_telemetry_fixes(tmp_path: Path) -> None:
     before_noc = eng.live_guard_blocks["NO_OBSERVED_CREATE"]
     eng.process_event_sync(ChainEvent(mint=clone_mint, kind=EventKind.BUY, slot=900, block_time=2100, sol_amount=1.0, token_amount_ui=10_000_000.0, trader_wallet="WakeBuyer1111111111111111111111111111111111"))
     assert eng.live_guard_blocks["NO_OBSERVED_CREATE"] == before_noc
+
+
+def test_audit_log_hydration_and_dashboard_trade_visibility(tmp_path: Path) -> None:
+    """Verify startup hydration restores signals, gate counts, and trade symbols, and /api/dashboard exposes full equity_curve."""
+    from fastapi.testclient import TestClient
+
+    from pump_aegis.diagnostics import DiagnosticAuditLogger
+    from pump_aegis.execution.shadow_paper_trader import ShadowPaperTrader
+    from pump_aegis.server import create_signal_app
+
+    cfg = StrategyConfig.load()
+    log_dir = tmp_path / "logs"
+    ledger = tmp_path / "shadow_live_trades.jsonl"
+    audit = DiagnosticAuditLogger(log_dir)
+
+    sh1 = ShadowPaperTrader(cfg, ExitStateMachine(cfg), order_sol=0.10, ledger_path=ledger, initial_balance_sol=2.0, audit=audit)
+    mint_a = "HydrateA11111111111111111111111111111111pump"
+    card_a = _card(mint_a, 0.05)
+    card_a.token_symbol = "JESUS"
+    card_a.token_name = "Jesus Coin"
+    audit.record_decision("SIGNAL_EMITTED", mint=mint_a, symbol="JESUS", name="Jesus Coin", structure="S1", branch="S1_A_LOCKED_BUNDLE", slot=777, curve_pct=42.5, price=0.05, vwap=0.04, u10s_buyers=12, net10s_sol=5.2, s01_unexited_pct=20.0, purity=91.0, channels=["BOT"])
+    audit.record_gate_block(mint="RugHydrate111111111111111111111111111111pump", symbol="RUG", gate="L1B_BURNER_BRIDGE", detail="prior=0 bridge", curve_pct=22.0, slot=778, dev_wallet="DevRug")
+    st_a = TokenLiveState(mint_a, cfg, ReputationStore(cfg))
+    st_a.last_price_sol_per_m = 0.05
+    pos = sh1.on_bot_signal(card_a, st_a)
+    assert pos is not None
+    sh1.exit_machine.confirm_buy_fill(pos, fill_slot=778, fill_ts=1000, fill_price_sol_per_m=0.05)
+    sh1._pending_buys.pop(mint_a, None)
+    sh1.exit_machine._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TP, 1.0, 790, 1015, 0.08, False, "tp")
+    sh1.exit_machine.confirm_exit_fill(pos, exit_slot=791, exit_ts=1016, exit_price_sol_per_m=0.08)
+    sh1._on_closed(pos, False)
+
+    # Simulate fresh process restart: restore ledger + hydrate UI feeds from audit logs
+    sh2 = ShadowPaperTrader(cfg, ExitStateMachine(cfg), order_sol=0.10, ledger_path=ledger, initial_balance_sol=2.0)
+    sh2.closed_positions[0].token_symbol = ""  # verify symbol backfill from decisions.jsonl
+    eng2 = PumpAegisEngine(load_dev_history=False, trader=sh2)
+    res = eng2.hydrate_from_audit_logs(log_dir)
+    assert res["restored_signals"] == 1 and res["restored_gates"] == 1
+    assert sh2.closed_positions[0].token_symbol == "JESUS"
+    assert eng2.gate_telemetry.snapshot()["blocked_L1b_burner_bridge"] == 1
+
+    client = TestClient(create_signal_app(eng2))
+    dash = client.get("/api/dashboard").json()
+    assert len(dash["signals"]) == 1 and dash["signals"][0]["token_symbol"] == "JESUS"
+    assert len(dash["closed"]) == 1 and dash["closed"][0]["token_symbol"] == "JESUS"
+    assert len(dash["equity_curve"]) == 2 and dash["equity_curve"][0] == 2.0 and dash["equity_curve"][1] > 2.0
+    home_html = client.get("/").text
+    assert "closed-trades-feed" in home_html and "renderClosedTradesMain" in home_html

@@ -148,6 +148,26 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
         rows.sort(key=lambda r: (r["total_net_sol"], r["trades"]), reverse=True)
         return rows
 
+    def _pending_positions() -> list[Dict[str, Any]]:
+        trader = eng.trader
+        out: list[Dict[str, Any]] = []
+        for item in getattr(trader, "_pending_buys", {}).values():
+            pos = item.pos if hasattr(item, "pos") else item
+            out.append(_enrich_position(pos))
+        return out
+
+    def _build_equity_curve() -> list[float]:
+        trader = eng.trader
+        base = float(getattr(trader, "initial_balance_sol", None) or 0.0)
+        eq = base
+        pts = [round(base, 4)]
+        for p in getattr(trader, "closed_positions", []):
+            eq += float(p.realized_net_sol or 0.0)
+            pts.append(round(eq, 4))
+        if len(pts) == 1:
+            pts.append(round(base, 4))
+        return pts
+
     @app.get("/api/dashboard")
     async def get_dashboard() -> JSONResponse:
         """Combined single-roundtrip snapshot for the OMEGA web UI to eliminate 5x polling overhead."""
@@ -163,8 +183,11 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
             {
                 "status": eng.telemetry_snapshot(),
                 "live": live_out,
+                "signals": list(eng.signal_hub.signals_history)[:30],
+                "pending": _pending_positions(),
                 "active": [_enrich_position(p) for p in trader.active_positions.values()],
-                "closed": [p.to_dict() for p in reversed(trader.closed_positions[-25:])],
+                "closed": [p.to_dict() for p in reversed(trader.closed_positions[-50:])],
+                "equity_curve": _build_equity_curve(),
                 "branches": _compute_attribution(),
                 "recent_blocks": list(eng.signal_hub.gate_blocks_history)[:8],
             }
@@ -179,8 +202,10 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
             {
                 "mode": eng.trading_mode,
                 "summary": trader.summary(),
+                "pending": _pending_positions(),
                 "active": active,
                 "closed": closed,
+                "equity_curve": _build_equity_curve(),
             }
         )
 
@@ -354,9 +379,11 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
                         "signals": list(eng.signal_hub.signals_history)[:40],
                         "gates": list(eng.signal_hub.gate_blocks_history)[:40],
                         "active_positions": [_enrich_position(p) for p in trader.active_positions.values()],
+                        "pending_positions": _pending_positions(),
                         "positions": [
-                            p.to_dict() for p in reversed(trader.closed_positions[-30:])
+                            p.to_dict() for p in reversed(trader.closed_positions[-50:])
                         ],
+                        "equity_curve": _build_equity_curve(),
                         "attribution": _compute_attribution(),
                     },
                 }
