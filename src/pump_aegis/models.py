@@ -183,6 +183,8 @@ class PositionRecord:
     peak_price_sol_per_m: float = 0.0
     remaining_fraction: float = 1.0
     inner_partial_exit_price: float = 0.0
+    inner_tp1_done: bool = False
+    realized_weighted_ret: float = 0.0
     outer_open_price: float = 0.0
     outer_peak_price: float = 0.0
 

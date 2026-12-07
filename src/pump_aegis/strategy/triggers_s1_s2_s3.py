@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import re
 from typing import List, Tuple
 
 from pump_aegis.config import StrategyConfig
@@ -10,6 +11,9 @@ from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
 from pump_aegis.models import ChainEvent, EventKind, SignalCard
 from pump_aegis.state.token_live_state import TokenLiveState
 from pump_aegis.strategy.lethal_gates import GateTelemetry, evaluate_lethal_gates
+
+
+_NORM_SYM_RE = re.compile(r"[^A-Z0-9\u4e00-\u9fff]+")
 
 
 class SpecialStructureEvaluator:
@@ -27,6 +31,7 @@ class SpecialStructureEvaluator:
         self.telemetry = telemetry or GateTelemetry()
         self.max_tracked_mints = max(1_000, int(max_tracked_mints))
         self._bot_entered_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._recent_bot_symbols: "OrderedDict[str, Tuple[str, int]]" = OrderedDict()
         self._signal_seq: int = 0
 
     def has_bot_entered(self, mint: str) -> bool:
@@ -79,13 +84,18 @@ class SpecialStructureEvaluator:
             telem_s1 = None if state.triggered_structures else self.telemetry
             verdict_s1 = evaluate_lethal_gates(state, self.cfg, s1.min_buyer_dispersion, telem_s1)
             if verdict_s1.passed:
-                pulse_ok = (state.u10s_buyers >= s1.min_u10s_buyers) and (state.net10s_sol >= s1.min_net10s_sol)
+                pulse_ok = (
+                    (state.u10s_buyers >= s1.min_u10s_buyers)
+                    and (state.net10s_sol >= s1.min_net10s_sol)
+                    and (state.buy_sell_ratio_10s >= s1.min_buy_sell_ratio_10s)
+                )
                 branch_a = (
                     pulse_ok
                     and state.has_genesis_mint
                     and (s1.branch_a_wait_sec_min <= elapsed <= s1.branch_a_wait_sec_max)
                     and len(state.s01_holdings) >= s1.branch_a_min_s01_wallets
                     and (s1.branch_a_supply_pct_min <= state.s01_supply_pct <= s1.branch_a_supply_pct_max)
+                    and (cp < s1.branch_a_high_curve_pct or state.s01_supply_pct <= s1.branch_a_high_curve_max_supply_pct)
                     and state.s01_offload_ratio <= s1.branch_a_max_offload_ratio
                 )
                 branch_b = (
@@ -124,11 +134,14 @@ class SpecialStructureEvaluator:
             if (
                 verdict_s2.passed
                 and state.s01_unexited_pct <= s2.max_s01_unexited_pct
+                and (cp < s2.high_curve_pct or state.s01_unexited_pct <= s2.high_curve_max_s01_unexited_pct)
                 and len(state.organic_buyers_seen) >= s2.min_organic_buyers
             ):
+                req_net10_s2a = s2.low_curve_min_net10s_sol if cp < s2.low_curve_pct else s2.min_net10s_sol
                 branch_s2a = (
                     state.u10s_buyers >= s2.min_u10s_buyers
-                    and state.net10s_sol >= s2.min_net10s_sol
+                    and state.net10s_sol >= req_net10_s2a
+                    and state.buy_sell_ratio_10s >= s2.min_buy_sell_ratio_10s
                     and cp >= state.peak_curve_pct * s2.near_peak_curve_ratio
                 )
                 sec_since_peak = state.sec_since_peak(ev.block_time)
@@ -251,12 +264,39 @@ class SpecialStructureEvaluator:
 
         return emitted
 
-    def _resolve_channels(self, structure: str, branch: str, mint: str) -> Tuple[str, ...]:
+    def _is_copycat_bot_blocked(self, state: TokenLiveState, block_time: int) -> bool:
+        cd = self.cfg.runtime.copycat_cooldown_sec
+        if cd <= 0 or not state.token_symbol:
+            return False
+        norm = _NORM_SYM_RE.sub("", state.token_symbol.upper())
+        if len(norm) < 2:
+            return False
+        prev = self._recent_bot_symbols.get(norm)
+        if prev is not None:
+            prev_mint, prev_ts = prev
+            if prev_mint != state.mint and 0 <= (block_time - prev_ts) <= cd:
+                if not (state.u10s_buyers >= 35 and state.s01_unexited_pct <= 5.0):
+                    return True
+        self._recent_bot_symbols[norm] = (state.mint, block_time)
+        self._recent_bot_symbols.move_to_end(norm)
+        while len(self._recent_bot_symbols) > 2_000:
+            self._recent_bot_symbols.popitem(last=False)
+        return False
+
+    def _resolve_channels(
+        self,
+        structure: str,
+        branch: str,
+        mint: str,
+        state: TokenLiveState | None = None,
+        block_time: int = 0,
+    ) -> Tuple[str, ...]:
         if structure == "GRAD_WATCH":
             return ("HUMAN",) if self.cfg.runtime.grad_watch_enabled else ()
         channels: List[str] = []
         if structure in self.cfg.runtime.bot_enabled_structures and not self.has_bot_entered(mint):
-            channels.append("BOT")
+            if state is None or not self._is_copycat_bot_blocked(state, block_time):
+                channels.append("BOT")
         if structure in self.cfg.runtime.human_enabled_structures:
             if structure == "S1" and self.cfg.runtime.human_s1_branches and branch not in self.cfg.runtime.human_s1_branches:
                 pass
@@ -276,7 +316,7 @@ class SpecialStructureEvaluator:
         self._signal_seq += 1
         prof = self.cfg.exit.profiles.get(structure)
         max_slip = prof.max_buy_slippage_pct if prof is not None else 0.0
-        channels = self._resolve_channels(structure, branch, state.mint)
+        channels = self._resolve_channels(structure, branch, state.mint, state=state, block_time=ev.block_time)
         return SignalCard(
             signal_id=f"SIG_{self._signal_seq:06d}_{structure}",
             mint=state.mint,

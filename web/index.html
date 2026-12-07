@@ -1349,6 +1349,7 @@
 
     function fmtExitReason(r) {
       const s = String(r || '');
+      if (s.includes('TP1_RUNNER')) return '🎯 抽七留三锁利';
       if (s.includes('TP')) return '🎯 止盈落袋';
       if (s.includes('TRAIL')) return '📈 移动止盈';
       if (s.includes('EMERGENCY')) return '⚡ 0ms 防砸抢跑';

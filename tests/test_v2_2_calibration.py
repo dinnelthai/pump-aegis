@@ -743,3 +743,72 @@ def test_audit_log_hydration_and_dashboard_trade_visibility(tmp_path: Path) -> N
     assert len(dash["equity_curve"]) == 2 and dash["equity_curve"][0] == 2.0 and dash["equity_curve"][1] > 2.0
     home_html = client.get("/").text
     assert "closed-trades-feed" in home_html and "renderClosedTradesMain" in home_html
+
+
+def test_v2_3_profit_enhancements_ratchet_partial_tp_and_copycat_guard() -> None:
+    """Verify +18%->+3% breakeven ratchet, 70/30 two-stage inner TP -> 94% outer moonbag bridge, and 30m copycat guard."""
+    cfg = StrategyConfig.load()
+    rep = ReputationStore(cfg)
+    ev_eval = SpecialStructureEvaluator(cfg)
+    exit_sm = ExitStateMachine(cfg)
+
+    # 1. +18% -> +3% Breakeven Ratchet prevents +21% winner from riding back down to -15% SL
+    mint_be = "Breakeven1111111111111111111111111111111pump"
+    st_be = TokenLiveState(mint_be, cfg, rep)
+    pos_be = exit_sm.create_pending_position(_card(mint_be, 0.100), order_sol=0.12)
+    exit_sm.confirm_buy_fill(pos_be, fill_slot=10, fill_ts=100, fill_price_sol_per_m=0.100)
+    st_be.last_price_sol_per_m = 0.121  # +21% MFE (>= +18%, < +25%)
+    assert exit_sm.evaluate_tick(pos_be, st_be, TickUpdateResult(is_valid_inner_swap=True), 12, 102) is None
+    st_be.last_price_sol_per_m = 0.1025  # Pullback to +2.5% (<= +3.0% ratchet floor) -> exits cleanly in green!
+    inst_be = exit_sm.evaluate_tick(pos_be, st_be, TickUpdateResult(is_valid_inner_swap=True), 14, 105)
+    assert inst_be is not None and inst_be.reason == PositionLifecycleState.EXIT_ALL_TRAIL and "Breakeven ratchet" in inst_be.note
+
+    # 2. 70/30 Two-Stage Inner TP locks 70% at +45% and carries 30% house-money runner seamlessly into 94% outer moonbag
+    mint_run = "Runner7030_11111111111111111111111111111pump"
+    st_run = TokenLiveState(mint_run, cfg, rep)
+    st_run.curve_pct = 45.0
+    st_run.u10s_buyers = 16
+    st_run.live_purity_score = 92.0
+    st_run.bottom30_init_tokens = 100e6
+    st_run.bottom30_sold_tokens = 85e6  # 85% float turnover -> qualifies for healthy 94% graduation moonbag
+    pos_run = exit_sm.create_pending_position(_card(mint_run, 0.050), order_sol=0.12)
+    exit_sm.confirm_buy_fill(pos_run, fill_slot=20, fill_ts=200, fill_price_sol_per_m=0.050)
+
+    st_run.last_price_sol_per_m = 0.075  # +50% (>= +45% TP1)
+    inst_tp1 = exit_sm.evaluate_tick(pos_run, st_run, TickUpdateResult(is_valid_inner_swap=True), 25, 208)
+    assert inst_tp1 is not None and inst_tp1.reason == PositionLifecycleState.HOLDING_INNER
+    assert abs(inst_tp1.sell_fraction - 0.70) < 1e-6
+    exit_sm.confirm_exit_fill(pos_run, exit_slot=26, exit_ts=209, exit_price_sol_per_m=0.075)
+    assert pos_run.state == PositionLifecycleState.HOLDING_INNER
+    assert pos_run.inner_tp1_done is True and abs(pos_run.remaining_fraction - 0.30) < 1e-6
+
+    # Reaches 94.5% curve -> transitions 30% runner directly to HOLDING_OUTER_MOONBAG with zero extra curve sell!
+    st_run.curve_pct = 94.5
+    st_run.last_price_sol_per_m = 0.300
+    inst_94 = exit_sm.evaluate_tick(pos_run, st_run, TickUpdateResult(is_valid_inner_swap=True), 40, 230)
+    assert inst_94 is None and pos_run.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG
+
+    # Rides outer PumpSwap AMM to 1.20 SOL/M (24x entry!) and closes on 22% pullback at 0.90 SOL/M
+    st_run.is_outer_pool = True
+    st_run.outer_open_price_sol_per_m = 0.310
+    st_run.outer_last_price_sol_per_m = 1.200
+    assert exit_sm.evaluate_tick(pos_run, st_run, TickUpdateResult(is_outer_pool_swap=True), 50, 250) is None
+    st_run.outer_last_price_sol_per_m = 0.900
+    inst_out = exit_sm.evaluate_tick(pos_run, st_run, TickUpdateResult(is_outer_pool_swap=True), 55, 260)
+    assert inst_out is not None
+    exit_sm.confirm_exit_fill(pos_run, exit_slot=56, exit_ts=261, exit_price_sol_per_m=0.900)
+    assert pos_run.state == PositionLifecycleState.CLOSED and pos_run.realized_pnl_pct > 500.0
+
+    # 3. 30-Minute Ticker Copycat Cooldown blocks 2nd vampire clone from BOT auto-entry while keeping HUMAN visibility
+    m_orig = "OrigJesus1111111111111111111111111111111pump"
+    m_copy = "CopyJesus2222222222222222222222222222222pump"
+    st_orig = TokenLiveState(m_orig, cfg, rep)
+    st_orig.token_symbol = "$JESUS"
+    st_orig.u10s_buyers = 15
+    st_copy = TokenLiveState(m_copy, cfg, rep)
+    st_copy.token_symbol = "jesus"
+    st_copy.u10s_buyers = 15
+    ch_orig = ev_eval._resolve_channels("S2", "S2_VELOCITY_SURGE", m_orig, state=st_orig, block_time=5_000)
+    ch_copy = ev_eval._resolve_channels("S2", "S2_VELOCITY_SURGE", m_copy, state=st_copy, block_time=5_300)
+    assert "BOT" in ch_orig
+    assert "BOT" not in ch_copy and "HUMAN" in ch_copy

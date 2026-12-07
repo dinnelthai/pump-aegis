@@ -144,10 +144,14 @@ class ExitStateMachine:
                     or (turnover >= ex_cfg.healthy_RuleB_min_turnover and purity >= ex_cfg.healthy_RuleB_min_purity)
                 )
                 if is_healthy_moonbag:
+                    if pos.remaining_fraction <= ex_cfg.healthy_outer_keep_fraction + 1e-6:
+                        pos.pending_exit = None
+                        pos.state = PositionLifecycleState.HOLDING_OUTER_MOONBAG
+                        return None
                     return self._issue_exit(
                         pos=pos,
                         reason=PositionLifecycleState.BIFURCATION_94,
-                        sell_fraction=ex_cfg.healthy_inner_sell_fraction,
+                        sell_fraction=min(pos.remaining_fraction, ex_cfg.healthy_inner_sell_fraction),
                         slot=current_slot,
                         ts=current_ts,
                         price=price,
@@ -155,7 +159,7 @@ class ExitStateMachine:
                         note=f"94% healthy split: sell 60% inner, hold 40% outer (purity={purity:.1f})",
                     )
 
-                # Neutral pool at >=94%: lock 100% profit safely on inner curve
+                # Neutral pool at >=94%: lock 100% remaining profit safely on inner curve
                 return self._issue_exit(
                     pos=pos,
                     reason=PositionLifecycleState.EXIT_ALL_TP,
@@ -167,8 +171,45 @@ class ExitStateMachine:
                     note="94% neutral pool full take-profit",
                 )
 
-            # [Priority 3a] Fixed Take-Profit (+45% S1/S2, +35% S3)
+            # [House-Money 30% Inner Runner Mode after TP1]
+            if pos.inner_tp1_done:
+                hit_runner_trail = price <= pos.peak_price_sol_per_m * (1.0 - ex_cfg.inner_runner_drawdown_pct)
+                hit_runner_floor = price <= pos.fill_price_sol_per_m * (1.0 + max(0.03, ex_cfg.breakeven_lock_pct))
+                if hit_runner_trail or hit_runner_floor:
+                    return self._issue_exit(
+                        pos=pos,
+                        reason=PositionLifecycleState.EXIT_ALL_TRAIL,
+                        sell_fraction=pos.remaining_fraction,
+                        slot=current_slot,
+                        ts=current_ts,
+                        price=price,
+                        urgent=False,
+                        note="Inner 30% runner trailing stop locked",
+                    )
+                return None
+
+            # [Priority 3a] Two-Stage or Full Take-Profit (+48% S1/S2, +35% S3)
             if price >= pos.fill_price_sol_per_m * (1.0 + pos.tp_pct):
+                can_keep_runner = (
+                    0.0 < ex_cfg.inner_tp1_sell_fraction < 1.0
+                    and pos.structure in ("S1", "S2")
+                    and state.curve_pct >= ex_cfg.inner_runner_min_curve_pct
+                    and state.u10s_buyers >= ex_cfg.inner_runner_min_u10s_buyers
+                    and state.live_purity_score >= 68.0
+                    and not state.s01_first_sell_fired
+                    and state.spl_transfer_count == 0
+                )
+                if can_keep_runner:
+                    return self._issue_exit(
+                        pos=pos,
+                        reason=PositionLifecycleState.HOLDING_INNER,
+                        sell_fraction=ex_cfg.inner_tp1_sell_fraction,
+                        slot=current_slot,
+                        ts=current_ts,
+                        price=price,
+                        urgent=False,
+                        note=f"Inner TP1 +{pos.tp_pct * 100:.0f}%: lock {ex_cfg.inner_tp1_sell_fraction:.0%}, trail {1.0 - ex_cfg.inner_tp1_sell_fraction:.0%} runner",
+                    )
                 return self._issue_exit(
                     pos=pos,
                     reason=PositionLifecycleState.EXIT_ALL_TP,
@@ -194,6 +235,23 @@ class ExitStateMachine:
                     price=price,
                     urgent=False,
                     note="Trailing profit lock pullback triggered",
+                )
+
+            # [Priority 3c] Breakeven Profit Ratchet (MFE >= +18% -> never ride back below +3% fee-covered floor!)
+            if (
+                ex_cfg.breakeven_activate_pct > 0.0
+                and pos.peak_price_sol_per_m >= pos.fill_price_sol_per_m * (1.0 + ex_cfg.breakeven_activate_pct)
+                and price <= pos.fill_price_sol_per_m * (1.0 + ex_cfg.breakeven_lock_pct)
+            ):
+                return self._issue_exit(
+                    pos=pos,
+                    reason=PositionLifecycleState.EXIT_ALL_TRAIL,
+                    sell_fraction=pos.remaining_fraction,
+                    slot=current_slot,
+                    ts=current_ts,
+                    price=price,
+                    urgent=False,
+                    note=f"Breakeven ratchet (+{ex_cfg.breakeven_activate_pct * 100:.0f}% -> +{ex_cfg.breakeven_lock_pct * 100:.0f}%) triggered",
                 )
 
             # [Priority 4a] Hard Stop-Loss (-15% S1/S2, -14% S3) — ZERO bag-holding!
@@ -312,26 +370,45 @@ class ExitStateMachine:
         fee_mult = 1.0 - 2.0 * self.cfg.protocol.swap_fee_rate
         fp = pos.fill_price_sol_per_m
 
-        if inst is not None and inst.reason == PositionLifecycleState.BIFURCATION_94:
+        if inst is not None and inst.reason == PositionLifecycleState.HOLDING_INNER:
+            sold_frac = min(pos.remaining_fraction, inst.sell_fraction)
+            tp1_ret = (exit_price_sol_per_m * fee_mult - fp) / fp if fp > 0 else 0.0
+            pos.realized_weighted_ret += sold_frac * tp1_ret
             pos.inner_partial_exit_price = exit_price_sol_per_m
-            pos.remaining_fraction = round(max(0.0, 1.0 - inst.sell_fraction), 4)
+            pos.remaining_fraction = round(max(0.0, pos.remaining_fraction - sold_frac), 4)
+            pos.inner_tp1_done = True
+            pos.pending_exit = None
+            pos.state = PositionLifecycleState.HOLDING_INNER
+            return
+
+        if inst is not None and inst.reason == PositionLifecycleState.BIFURCATION_94:
+            sold_frac = min(pos.remaining_fraction, inst.sell_fraction)
+            b94_ret = (exit_price_sol_per_m * fee_mult - fp) / fp if fp > 0 else 0.0
+            pos.realized_weighted_ret += sold_frac * b94_ret
+            pos.inner_partial_exit_price = exit_price_sol_per_m
+            pos.remaining_fraction = round(max(0.0, pos.remaining_fraction - sold_frac), 4)
             pos.pending_exit = None
             pos.state = PositionLifecycleState.HOLDING_OUTER_MOONBAG
             return
 
-        # Full close (either 100% from inner pool or remaining 40% moonbag from outer pool)
-        if pos.inner_partial_exit_price > 0 and pos.remaining_fraction < 1.0:
+        # Full close (either 100% from inner pool or remaining 30%/40% runner/moonbag)
+        final_ret = (exit_price_sol_per_m * fee_mult - fp) / fp if fp > 0 else 0.0
+        if pos.realized_weighted_ret != 0.0:
+            blended_ret = pos.realized_weighted_ret + pos.remaining_fraction * final_ret
+        elif pos.inner_partial_exit_price > 0 and pos.remaining_fraction < 1.0:
             inner_frac = 1.0 - pos.remaining_fraction
             inner_ret = (pos.inner_partial_exit_price * fee_mult - fp) / fp
-            outer_ret = (exit_price_sol_per_m * fee_mult - fp) / fp
-            blended_ret = inner_frac * inner_ret + pos.remaining_fraction * outer_ret
+            blended_ret = inner_frac * inner_ret + pos.remaining_fraction * final_ret
         else:
-            blended_ret = (exit_price_sol_per_m * fee_mult - fp) / fp if fp > 0 else 0.0
+            blended_ret = final_ret
 
         pos.exit_slot = exit_slot
         pos.exit_ts = exit_ts
         pos.exit_price_sol_per_m = exit_price_sol_per_m
-        pos.exit_reason = inst.reason.value if inst is not None else pos.state.value
+        if pos.inner_tp1_done and inst is not None and inst.reason == PositionLifecycleState.EXIT_ALL_TRAIL:
+            pos.exit_reason = "EXIT_TP1_RUNNER_TRAIL"
+        else:
+            pos.exit_reason = inst.reason.value if inst is not None else pos.state.value
         pos.realized_pnl_pct = round(max(-99.0, min(100_000.0, blended_ret * 100.0)), 3)
         pos.realized_net_sol = round(pos.order_sol * (pos.realized_pnl_pct / 100.0), 6)
         pos.remaining_fraction = 0.0
@@ -352,7 +429,11 @@ class ExitStateMachine:
         ex_cfg = self.cfg.exit
         fee0 = ex_cfg.priority_fee_escalation_lamports[1 if urgent else 0]
         slip0 = ex_cfg.emergency_slippage_escalation_pct[1 if urgent else 0]
-        if reason != PositionLifecycleState.BIFURCATION_94 and reason != PositionLifecycleState.CLOSED:
+        if reason not in (
+            PositionLifecycleState.BIFURCATION_94,
+            PositionLifecycleState.HOLDING_INNER,
+            PositionLifecycleState.CLOSED,
+        ):
             pos.state = reason
         inst = ExitInstruction(
             mint=pos.mint,

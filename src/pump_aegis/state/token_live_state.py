@@ -92,6 +92,8 @@ class TokenLiveState:
         self.window_10s: Deque[Tuple[int, str, int, float, bool]] = deque()
         self.u10s_buyers: int = 0
         self.net10s_sol: float = 0.0
+        self.buy10s_sol: float = 0.0
+        self.sell10s_sol: float = 0.0
 
         self.cur_slot: int = 0
         self.cur_slot_buy_sol: float = 0.0
@@ -176,6 +178,10 @@ class TokenLiveState:
     @property
     def cabal_hold_pct(self) -> float:
         return (self.cabal_net_tokens / self._cfg.protocol.standard_mint_supply_ui) * 100.0
+
+    @property
+    def buy_sell_ratio_10s(self) -> float:
+        return (self.buy10s_sol + 0.25) / (self.sell10s_sol + 0.25)
 
     def slot_offset(self, slot: int) -> int:
         if self.genesis_slot <= 0:
@@ -608,15 +614,21 @@ class TokenLiveState:
 
         u10_wallets: Set[str] = set()
         n10_sol = 0.0
+        b10_sol = 0.0
+        s10_sol_sum = 0.0
         for _, w10, k10, s10, mev10 in self.window_10s:
             if k10 == int(EventKind.BUY) and not mev10:
                 if w10:
                     u10_wallets.add(w10)
                 n10_sol += s10
+                b10_sol += s10
             elif k10 == int(EventKind.SELL):
                 n10_sol -= s10
+                s10_sol_sum += s10
         self.u10s_buyers = len(u10_wallets)
         self.net10s_sol = n10_sol
+        self.buy10s_sol = b10_sol
+        self.sell10s_sol = s10_sol_sum
 
         # Live Purity Score (0..100)
         wash_cur = self.cum_wash_sol + 2.0 * min(self.cur_slot_buy_sol, self.cur_slot_sell_sol)

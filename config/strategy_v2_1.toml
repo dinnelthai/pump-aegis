@@ -41,6 +41,7 @@ grad_watch_enabled = true
 grad_watch_curve_min = 92.0
 grad_watch_curve_max = 96.0
 max_entries_per_mint = 1
+copycat_cooldown_sec = 1800
 
 [gates]
 # Gate L1: Serial Factory Dev
@@ -81,6 +82,8 @@ branch_a_wait_sec_max = 40
 branch_a_min_s01_wallets = 4
 branch_a_supply_pct_min = 14.0
 branch_a_supply_pct_max = 50.0
+branch_a_high_curve_pct = 50.0
+branch_a_high_curve_max_supply_pct = 38.0
 branch_a_max_offload_ratio = 0.02
 # Branch B: Full-Stack Clean Washout V-Reversal
 branch_b_min_offload_ratio = 0.85
@@ -90,6 +93,7 @@ branch_b_min_consec_inflow_slots = 2
 min_u10s_buyers = 8
 manual_ref_u10s_buyers = 6
 min_net10s_sol = 2.5
+min_buy_sell_ratio_10s = 1.40
 
 [structures.S2]
 enabled = true
@@ -101,8 +105,13 @@ zombie_min_curve_pct = 55.0
 min_buyer_dispersion = 0.54
 min_organic_buyers = 15
 max_s01_unexited_pct = 18.0
+high_curve_pct = 62.0
+high_curve_max_s01_unexited_pct = 10.0
+low_curve_pct = 32.0
+low_curve_min_net10s_sol = 4.2
 min_u10s_buyers = 9
 min_net10s_sol = 3.0
+min_buy_sell_ratio_10s = 1.60
 require_above_vwap = true
 near_peak_curve_ratio = 0.98
 # Branch B (v2.2 OOS #1 Alpha): Above-VWAP Consolidation Re-Ignition (15-60s post-peak, zero insider sell)
@@ -144,6 +153,12 @@ healthy_outer_keep_fraction = 0.40
 outer_tp_multiple = 1.50
 outer_peak_drawdown_pct = 0.22
 outer_open_stop_drawdown_pct = 0.25
+breakeven_activate_pct = 0.18
+breakeven_lock_pct = 0.03
+inner_tp1_sell_fraction = 0.70
+inner_runner_drawdown_pct = 0.22
+inner_runner_min_curve_pct = 28.0
+inner_runner_min_u10s_buyers = 8
 timestop_min_gain_pct = 0.10
 emergency_retry_slot_timeout = 2
 priority_fee_escalation_lamports = [50_000, 150_000, 500_000, 1_500_000]

@@ -69,6 +69,7 @@ class RuntimeConfig:
     grad_watch_enabled: bool = True
     grad_watch_curve_min: float = 92.0
     grad_watch_curve_max: float = 96.0
+    copycat_cooldown_sec: int = 1800
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,9 @@ class S1Config:
     min_u10s_buyers: int
     manual_ref_u10s_buyers: int
     min_net10s_sol: float
+    branch_a_high_curve_pct: float = 50.0
+    branch_a_high_curve_max_supply_pct: float = 38.0
+    min_buy_sell_ratio_10s: float = 1.40
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,11 @@ class S2Config:
     branch_b_min_u10s_buyers: int = 7
     branch_b_min_net10s_sol: float = 2.5
     branch_b_require_zero_insider_sell: bool = True
+    high_curve_pct: float = 62.0
+    high_curve_max_s01_unexited_pct: float = 10.0
+    low_curve_pct: float = 32.0
+    low_curve_min_net10s_sol: float = 4.2
+    min_buy_sell_ratio_10s: float = 1.60
 
 
 @dataclass(frozen=True)
@@ -183,6 +192,12 @@ class ExitConfig:
     priority_fee_escalation_lamports: Tuple[int, ...]
     emergency_slippage_escalation_pct: Tuple[float, ...]
     profiles: Dict[str, ExitProfile]
+    breakeven_activate_pct: float = 0.18
+    breakeven_lock_pct: float = 0.03
+    inner_tp1_sell_fraction: float = 0.70
+    inner_runner_drawdown_pct: float = 0.22
+    inner_runner_min_curve_pct: float = 28.0
+    inner_runner_min_u10s_buyers: int = 8
 
 
 @dataclass(frozen=True)
@@ -285,6 +300,12 @@ class StrategyConfig:
             priority_fee_escalation_lamports=tuple(int(x) for x in ex["priority_fee_escalation_lamports"]),
             emergency_slippage_escalation_pct=tuple(float(x) for x in ex["emergency_slippage_escalation_pct"]),
             profiles=profiles,
+            breakeven_activate_pct=float(ex.get("breakeven_activate_pct", 0.18)),
+            breakeven_lock_pct=float(ex.get("breakeven_lock_pct", 0.03)),
+            inner_tp1_sell_fraction=float(ex.get("inner_tp1_sell_fraction", 0.70)),
+            inner_runner_drawdown_pct=float(ex.get("inner_runner_drawdown_pct", 0.22)),
+            inner_runner_min_curve_pct=float(ex.get("inner_runner_min_curve_pct", 28.0)),
+            inner_runner_min_u10s_buyers=int(ex.get("inner_runner_min_u10s_buyers", 8)),
         )
 
         denylist = DenylistConfig(
@@ -311,6 +332,7 @@ class StrategyConfig:
                 grad_watch_enabled=bool(rt.get("grad_watch_enabled", True)),
                 grad_watch_curve_min=float(rt.get("grad_watch_curve_min", 92.0)),
                 grad_watch_curve_max=float(rt.get("grad_watch_curve_max", 96.0)),
+                copycat_cooldown_sec=int(rt.get("copycat_cooldown_sec", 1800)),
             ),
             gates=GatesConfig(**raw["gates"]),
             s1=S1Config(**raw["structures"]["S1"]),

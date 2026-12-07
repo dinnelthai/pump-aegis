@@ -241,9 +241,13 @@ class LiveTrader:
             return None
         if pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG:
             return None  # managed by the PumpSwap price poller
+        prev_state = pos.state
         inst = self.exit_machine.evaluate_tick(pos, state, tick_res, slot, block_time)
         if inst is not None and pos.pending_exit is not None:
             self._spawn(self._run_sell(pos), f"sell:{mint[:8]}")
+        elif pos.state != prev_state:
+            self.store.upsert_position(pos)
+            self._notify(pos)
         return None
 
     def force_settle_dormant_pool(self, state: TokenLiveState) -> Optional[PositionRecord]:
@@ -521,7 +525,7 @@ class LiveTrader:
             self._finalize_close(pos, ts)
         else:
             self._notify(pos)
-            self._alert(f"PARTIAL SELL {pos.mint[:8]}… 60% inner locked, moonbag {pos.held_token_raw} raw tokens")
+            self._alert(f"PARTIAL SELL {pos.mint[:8]}… locked, remaining={pos.remaining_fraction:.0%} ({pos.held_token_raw} raw)")
 
     def _finalize_close(self, pos: PositionRecord, ts: int, reason_suffix: str = "") -> None:
         if pos.mint not in self.active_positions:
