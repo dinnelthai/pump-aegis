@@ -117,6 +117,9 @@ def build_diagnostic_report(
     exit_pnl_by_reason: Dict[str, List[float]] = {}
     entry_slippages_pct: List[float] = []
     fill_slot_lags: List[int] = []
+    missed_peak_60s: List[float] = []
+    missed_end_60s: List[float] = []
+    filled_pnl_pcts: List[float] = []
     recent_anomalies: List[Dict[str, Any]] = []
 
     if dec_path.exists():
@@ -143,7 +146,12 @@ def build_diagnostic_report(
             elif ev == "POSITION_CLOSED":
                 er = str(r.get("exit_reason") or "UNKNOWN")
                 exit_reasons[er] += 1
-                exit_pnl_by_reason.setdefault(er, []).append(float(r.get("realized_pnl_pct") or 0.0))
+                pnl = float(r.get("realized_pnl_pct") or 0.0)
+                exit_pnl_by_reason.setdefault(er, []).append(pnl)
+                filled_pnl_pcts.append(pnl)
+            elif ev == "MISSED_SIGNAL_OUTCOME":
+                missed_peak_60s.append(float(r.get("peak_gain_60s_pct") or 0.0))
+                missed_end_60s.append(float(r.get("end_gain_60s_pct") or 0.0))
 
     last_health: Optional[Dict[str, Any]] = None
     if hlth_path.exists():
@@ -160,6 +168,17 @@ def build_diagnostic_report(
     if pending_n >= 5 and (cancel_n / max(1, pending_n)) > 0.50:
         warnings.append(
             f"买单滑点/超时撤单率偏高: {cancel_n}/{pending_n} ({cancel_n / pending_n * 100:.1f}%)，说明部分信号在 1-2 Slot 内被抢买拉高"
+        )
+    if len(missed_end_60s) >= 5 and len(filled_pnl_pcts) >= 5:
+        m_end = sum(missed_end_60s) / len(missed_end_60s)
+        f_ev = sum(filled_pnl_pcts) / len(filled_pnl_pcts)
+        if m_end - f_ev >= 10.0:
+            warnings.append(
+                f"逆向选择警报 (ADVERSE_SELECTION): 未成交信号 60s 平均涨幅 +{m_end:.1f}% 显著高于成交信号均值 {f_ev:+.1f}%，说明滑点/延迟正在漏掉最强赢家"
+            )
+    if event_counts["GHOST_POSITION_DETECTED"] > 0:
+        warnings.append(
+            f"检测到 {event_counts['GHOST_POSITION_DETECTED']} 次幽灵/孤儿仓位 (已自动强平 {event_counts['GHOST_POSITION_FLATTENED']} 次)"
         )
     stream_info = live_stream or (last_health or {}).get("stream") or {}
     if int(stream_info.get("gaps") or 0) > 0:
@@ -203,6 +222,16 @@ def build_diagnostic_report(
             else 0.0,
             "max_entry_slippage_pct": round(max(entry_slippages_pct), 2) if entry_slippages_pct else 0.0,
             "mean_fill_slot_lag": round(sum(fill_slot_lags) / len(fill_slot_lags), 2) if fill_slot_lags else 0.0,
+        },
+        "adverse_selection": {
+            "missed_tracked": len(missed_peak_60s),
+            "missed_mean_peak_60s_pct": round(sum(missed_peak_60s) / len(missed_peak_60s), 2) if missed_peak_60s else 0.0,
+            "missed_mean_end_60s_pct": round(sum(missed_end_60s) / len(missed_end_60s), 2) if missed_end_60s else 0.0,
+            "filled_mean_ev_pct": round(sum(filled_pnl_pcts) / len(filled_pnl_pcts), 2) if filled_pnl_pcts else 0.0,
+        },
+        "ghost_reconciler": {
+            "detected": event_counts["GHOST_POSITION_DETECTED"],
+            "flattened": event_counts["GHOST_POSITION_FLATTENED"],
         },
         "stream_anomalies": recent_anomalies,
         "warnings": warnings,

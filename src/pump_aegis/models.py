@@ -69,8 +69,12 @@ class ChainEvent:
     virtual_sol_reserves_lamports: int = 0
     virtual_token_reserves_raw: int = 0
     fee_bps_total: int = 0
+    buyback_bps: int = 0
     creator: str = ""
     quote_mint: str = ""
+    quote_amount_raw: int = 0
+    virtual_quote_reserves_raw: int = 0
+    real_quote_reserves_raw: int = 0
     token_program: str = ""
     is_cashback: bool = False
     is_mayhem: bool = False
@@ -207,6 +211,8 @@ class PositionRecord:
     last_error: str = ""
     token_name: str = ""
     token_symbol: str = ""
+    anchor_cohort_init: Dict[str, float] = field(default_factory=dict)
+    anchor_offload_ratio: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)

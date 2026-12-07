@@ -179,7 +179,7 @@ def test_full_create_and_trade_event_decoding() -> None:
     assert buy.sol_amount == 1.5 and buy.token_amount_ui == 50_000_000.0
     assert buy.virtual_sol_reserves_lamports == 40_000_000_000
     assert buy.real_token_reserves_ui == 700_000_000.0
-    assert buy.fee_bps_total == 95 + 30 + 5 and buy.ix_name == "buy_v3"
+    assert buy.fee_bps_total == 95 + 30 and buy.buyback_bps == 5 and buy.ix_name == "buy_v3"
     assert buy.quote_mint == "So11111111111111111111111111111111111111112"
     assert buy.block_time == 1_765_000_000 and buy.seq_order > create.seq_order
 

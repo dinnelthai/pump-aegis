@@ -130,6 +130,9 @@ url = "${HELIUS_SENDER_URL}"
 # Calibrated for 0.10 SOL canary sizing (100k lamports = 0.0001 SOL/leg; raise to 250_000-500_000 in 0.25-0.35 SOL live)
 buy_tip_lamports = 100_000
 sell_tip_lamports = 100_000
+min_tip_per_sender_lamports = 100_000
+# Isolate tipped normal orders to private Jito/Helius senders (no public RPC sandwich leak); urgent exits still fan out.
+private_sender_only = true
 # Urgent SL / 0ms insider front-run keeps high 5x tip (500k lamports) uncapped by max_tip_bps_of_order
 urgent_tip_multiplier = 5.0
 # Non-urgent tip cap in bps of order notional (150 bps = 1.5% max per leg; urgent SL/emergency uncapped)
@@ -139,7 +142,7 @@ rebroadcast_interval_ms = 400
 buy_confirm_timeout_sec = 2.0
 buy_max_rebroadcasts = 1
 confirm_timeout_sec = 30.0
-confirm_poll_ms = 400
+confirm_poll_ms = 150
 confirm_commitment = "confirmed"
 
 [execution]
@@ -155,9 +158,31 @@ reject_cashback_coins = true
 reject_mayhem_coins = true
 unwrap_wsol_after_amm_sell = true
 allow_gpa_pool_fallback = false
-moonbag_poll_sec = 2.0
+moonbag_poll_sec = 1.0
 max_sell_attempts = 6
 wallet_balance_refresh_sec = 10.0
+ghost_reconcile_interval_sec = 15.0
+ghost_auto_flatten = true
+ghost_post_expire_check_sec = 8.0
+# Zero-cost pre-buy Gate L2 & concentration check via free `getTokenLargestAccounts` (replaces paid gRPC for L2)
+pre_buy_holder_check = true
+pre_buy_max_top10_pct = 45.0
+pre_buy_stealth_min_pct = 1.5
+pre_buy_holder_check_timeout_sec = 1.0
+# Execution alpha guards calibrated on live stream MFE/slippage forensics:
+max_negative_buy_slippage_pct = 0.012
+max_entry_chase_pct = 0.05
+live_s1_s2_curve_min_pct = 34.0
+live_s1_s2_curve_max_pct = 62.0
+# 47k-token empirically validated Alpha-1/Alpha-2 + Wave-Whale Cohort Inner->Outer Carry:
+allowed_branches = ["S1_B_CLEAN_WASHOUT", "S2_B_VWAP_CONSOLIDATION", "S2_VELOCITY_SURGE"]
+cohort_exit_enabled = true
+cohort_min_whale_sol = 1.0
+cohort_offload_exit_ratio = 0.20
+cohort_outer_offload_exit_ratio = 0.25
+cohort_derisk_gain_pct = 0.60
+cohort_derisk_sell_fraction = 0.60
+cohort_catastrophe_sl_pct = 0.26
 
 # ------------------------------------------------------------------------------
 # Risk & Calibrated Position Sizing (60-Day Empirical Calibration):

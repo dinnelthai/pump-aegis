@@ -79,11 +79,13 @@ class TokenLiveState:
         self.insider_buy_sol: float = 0.0
         self.insider_sell_sol: float = 0.0
 
-        # 4. Stealth SPL dispersion & zero-buy white-wallet dump detector
+        # 4. Stealth SPL dispersion & zero-buy white-wallet dump detector + Wave Whale ledger
         self.spl_transfer_count: int = 0
         self.zero_buy_dump_seen: bool = False
         self.wallet_cum_bought_tokens: Dict[str, float] = {}
         self.wallet_cum_sold_tokens: Dict[str, float] = {}
+        self.wallet_cum_buy_sol: Dict[str, float] = {}
+        self.wallet_net_tokens: Dict[str, float] = {}
 
         # 5. Organic buyer dispersion, consecutive inflow slots & 10s pulse deque
         self.organic_buyers_seen: Set[str] = set()
@@ -200,6 +202,54 @@ class TokenLiveState:
         if self._last_consol_break_ts > 0 and 0 <= (block_time - self._last_consol_break_ts) <= 10:
             return max(cur_gap, self._last_consol_dur_sec)
         return max(cur_gap, self.prior_peak_gap_sec)
+
+    def snapshot_anchor_cohort(self, min_whale_sol: float = 1.0, max_wallets: int = 8) -> Dict[str, float]:
+        """Snapshot top active Wave Whales (>= min_whale_sol) + remaining S01 wallets at entry time."""
+        cands: Dict[str, float] = {}
+        for w, rem in self.s01_holdings.items():
+            if rem > 1_000.0 and w != self.self_wallet:
+                cands[w] = float(rem)
+        for w, net_tok in self.wallet_net_tokens.items():
+            if net_tok > 1_000.0 and w != self.self_wallet and self.wallet_cum_buy_sol.get(w, 0.0) >= min_whale_sol:
+                cands[w] = max(cands.get(w, 0.0), float(net_tok))
+        top = sorted(cands.items(), key=lambda kv: kv[1], reverse=True)[: max(1, max_wallets)]
+        return {w: round(tok, 2) for w, tok in top}
+
+    def compute_cohort_offload_ratio(self, cohort_init: Dict[str, float]) -> float:
+        """Compute fraction of `cohort_init` tokens offloaded according to observed inner+outer swaps."""
+        if not cohort_init:
+            return 0.0
+        init_tot = sum(cohort_init.values())
+        if init_tot <= 0:
+            return 0.0
+        rem_tot = 0.0
+        for w, init_tok in cohort_init.items():
+            cur_tok = self.wallet_net_tokens.get(w, 0.0)
+            rem_tot += min(init_tok, max(0.0, cur_tok))
+        return round(max(0.0, min(1.0, 1.0 - (rem_tot / init_tot))), 4)
+
+    def wave_whale_metrics(self, min_whale_sol: float = 1.0) -> Dict[str, float]:
+        """Return causal Wave Whale (>= min_whale_sol) accumulation/offload & top holder concentration."""
+        supply = self._cfg.protocol.standard_mint_supply_ui
+        whale_init = 0.0
+        whale_rem = 0.0
+        whale_cnt = 0
+        for w, b_sol in self.wallet_cum_buy_sol.items():
+            if b_sol >= min_whale_sol and w not in self.s01_holdings:
+                b_tok = self.wallet_cum_bought_tokens.get(w, 0.0)
+                r_tok = self.wallet_net_tokens.get(w, 0.0)
+                if b_tok > 0:
+                    whale_cnt += 1
+                    whale_init += b_tok
+                    whale_rem += min(b_tok, max(0.0, r_tok))
+        holds = sorted((v for v in self.wallet_net_tokens.values() if v > 0), reverse=True)
+        return {
+            "whale_count": float(whale_cnt),
+            "whale_supply_pct": round((whale_rem / supply) * 100.0, 2),
+            "whale_offload_ratio": round(((whale_init - whale_rem) / whale_init) if whale_init > 0 else 0.0, 4),
+            "top5_observed_hold_pct": round((sum(holds[:5]) / supply) * 100.0, 2),
+            "top10_observed_hold_pct": round((sum(holds[:10]) / supply) * 100.0, 2),
+        }
 
     def _check_syndicate_wallet(self, wallet: str) -> None:
         match = self._rep.lookup_syndicate(wallet)
@@ -350,8 +400,15 @@ class TokenLiveState:
             self.is_outer_pool = True
             self.is_graduated = True
 
-        # Outer-pool AMM price updates (strictly isolated from inner-pool state!)
+        # Outer-pool AMM price updates (strictly isolated from inner-pool state, while tracking cohort wallet sells!)
         if self.is_outer_pool:
+            w_out = ev.trader_wallet or ev.ori_sender or ev.caller
+            if w_out and w_out != self.self_wallet and ev.token_amount_ui > 0:
+                if ev.kind == EventKind.BUY:
+                    self.wallet_net_tokens[w_out] = self.wallet_net_tokens.get(w_out, 0.0) + ev.token_amount_ui
+                elif ev.kind == EventKind.SELL:
+                    self.wallet_cum_sold_tokens[w_out] = self.wallet_cum_sold_tokens.get(w_out, 0.0) + ev.token_amount_ui
+                    self.wallet_net_tokens[w_out] = max(0.0, self.wallet_net_tokens.get(w_out, 0.0) - ev.token_amount_ui)
             if ev.sol_amount >= 0.01 and ev.token_amount_ui >= 500.0:
                 p_out = ev.sol_amount / (ev.token_amount_ui / 1_000_000.0)
                 if self.outer_open_price_sol_per_m <= 0.0:
@@ -475,8 +532,12 @@ class TokenLiveState:
         # Cumulative wallet buy/sell & Zero-Buy White-Wallet Dump check (L2 & Priority-1 0ms Exit)
         if ev.kind == EventKind.BUY and wallet:
             self.wallet_cum_bought_tokens[wallet] = self.wallet_cum_bought_tokens.get(wallet, 0.0) + tok
+            self.wallet_net_tokens[wallet] = self.wallet_net_tokens.get(wallet, 0.0) + tok
+            if not is_mev:
+                self.wallet_cum_buy_sol[wallet] = self.wallet_cum_buy_sol.get(wallet, 0.0) + sol
         elif ev.kind == EventKind.SELL and wallet:
             self.wallet_cum_sold_tokens[wallet] = self.wallet_cum_sold_tokens.get(wallet, 0.0) + tok
+            self.wallet_net_tokens[wallet] = max(0.0, self.wallet_net_tokens.get(wallet, 0.0) - tok)
             bought_prev = self.wallet_cum_bought_tokens.get(wallet, 0.0)
             if (
                 self.wallet_cum_sold_tokens[wallet]

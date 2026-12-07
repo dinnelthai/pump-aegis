@@ -107,6 +107,9 @@ class LiveBotRunner:
                 risk=self.risk,
                 audit=self.audit,
                 live_pending_timeout_slots=live_timeout_slots,
+                exec_cfg=self.live_cfg.execution,
+                sender_cfg=self.live_cfg.sender,
+                holder_check_fn=(self.executor.check_pre_buy_holder_safety if self.executor is not None else None),
             )
             self.trader = trader
         self.engine = PumpAegisEngine(
@@ -199,10 +202,12 @@ class LiveBotRunner:
                 st_trader = self.engine.trader
                 if isinstance(st_trader, ShadowPaperTrader):
                     amm_fn = self.executor.amm_price if self.executor is not None else None
+                    coh_fn = self.executor.poll_cohort_offload_ratio if self.executor is not None else None
                     updated_list = await st_trader.maintenance_once(
                         self.engine.active_pools,
                         amm_price_fn=amm_fn,
                         amm_poll_interval_sec=poll_sec,
+                        cohort_poll_fn=coh_fn,
                     )
                     for pos in updated_list:
                         self.engine.signal_hub.record_position_sync(pos)

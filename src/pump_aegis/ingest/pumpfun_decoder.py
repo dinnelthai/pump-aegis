@@ -246,12 +246,19 @@ def _decode_trade_event(
         buyback_bps = rd.u64()
         rd.u64()
         ev.is_cashback = cashback_bps > 0
-        ev.fee_bps_total = int(fee_bps + creator_fee_bps + buyback_bps)
+        ev.buyback_bps = int(buyback_bps)
+        # NOTE: On-chain `buyback_fee` is split out of `protocol_fee` (`fee * buyback_bps / 10_000`),
+        # NOT charged on top of `fee_bps + creator_fee_bps`! Never add `buyback_bps` (e.g. 5000) to `fee_bps_total`.
+        ev.fee_bps_total = int(fee_bps + creator_fee_bps)
         n_sh = rd.u32()
         if n_sh > 64:
             raise struct.error("bad shareholders len")
         rd.off += 34 * n_sh
         ev.quote_mint = rd.pubkey()
+        if rd.remaining() >= 24:
+            ev.quote_amount_raw = rd.u64()
+            ev.virtual_quote_reserves_raw = rd.u64()
+            ev.real_quote_reserves_raw = rd.u64()
     except (struct.error, IndexError):
         pass
     return ev

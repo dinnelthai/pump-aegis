@@ -31,6 +31,7 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
 
     repo_root = Path(__file__).resolve().parents[2]
     web_html_path = repo_root / "web" / "index.html"
+    inspect_html_path = repo_root / "web" / "inspect.html"
 
     async def require_control_auth(request: Request) -> None:
         """Guard mutating control endpoints against unauthorized callers and localhost cross-site CSRF."""
@@ -57,6 +58,75 @@ def create_signal_app(engine: Optional[PumpAegisEngine] = None, api_token: Optio
         if web_html_path.exists():
             return HTMLResponse(web_html_path.read_text(encoding="utf-8"))
         return HTMLResponse("<h1>Pump-Aegis v2.2 API Online</h1>")
+
+    @app.get("/inspect", response_class=HTMLResponse)
+    async def inspect_page() -> HTMLResponse:
+        if inspect_html_path.exists():
+            return HTMLResponse(inspect_html_path.read_text(encoding="utf-8"))
+        return HTMLResponse("<h1>Pump-Aegis CA Inspector</h1>")
+
+    @app.get("/api/inspect-recent")
+    async def get_inspect_recent() -> JSONResponse:
+        """Return recent live signals, gate blocks, and active pools for one-click CA inspection."""
+        sigs = [
+            {
+                "mint": s.get("mint"),
+                "symbol": s.get("token_symbol") or "",
+                "tag": f"SIGNAL · {s.get('branch') or s.get('structure')}",
+                "curve_pct": s.get("curve_pct", 0),
+            }
+            for s in list(eng.signal_hub.signals_history)[:8]
+            if s.get("mint")
+        ]
+        blocks = [
+            {
+                "mint": b.get("mint"),
+                "symbol": b.get("token_symbol") or "",
+                "tag": f"BLOCK · {b.get('gate_code')}",
+                "curve_pct": b.get("curve_pct", 0),
+            }
+            for b in list(eng.signal_hub.gate_blocks_history)[:8]
+            if b.get("mint")
+        ]
+        hot_pools = sorted(
+            (st for st in eng.active_pools.values() if st.valid_swap_count >= 5),
+            key=lambda s: (s.curve_pct, s.valid_swap_count),
+            reverse=True,
+        )[:8]
+        pools = [
+            {
+                "mint": st.mint,
+                "symbol": st.token_symbol or "",
+                "tag": "GRADUATED" if st.is_graduated else f"CURVE {st.curve_pct:.0f}%",
+                "curve_pct": round(st.curve_pct, 1),
+            }
+            for st in hot_pools
+        ]
+        return JSONResponse({"signals": sigs, "blocks": blocks, "active_pools": pools})
+
+    @app.get("/api/inspect/{mint}")
+    async def inspect_ca_endpoint(mint: str) -> JSONResponse:
+        from pump_aegis.inspector import inspect_token_ca
+
+        runner = getattr(app.state, "runner", None)
+        rpc = getattr(runner, "rpc", None) if runner is not None else None
+        if rpc is None:
+            # Standalone `serve` fallback: build read-only RPC client from live config if available
+            if not hasattr(app.state, "_fallback_rpc"):
+                try:
+                    from pump_aegis.live_config import load_live_config
+                    from pump_aegis.live_runner import build_rpc
+
+                    lcfg = load_live_config()
+                    app.state._fallback_rpc = build_rpc(lcfg) if lcfg.active_rpc_endpoints else None
+                except Exception:  # noqa: BLE001
+                    app.state._fallback_rpc = None
+            rpc = app.state._fallback_rpc
+        try:
+            report = await inspect_token_ca(mint, eng, rpc=rpc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(report)
 
     @app.get("/api/status")
     async def get_status() -> JSONResponse:

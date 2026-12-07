@@ -103,13 +103,15 @@ class SenderSettings:
     helius_tip_accounts: Tuple[str, ...] = DEFAULT_HELIUS_TIP_ACCOUNTS
     buy_tip_lamports: int = 100_000
     sell_tip_lamports: int = 100_000
+    min_tip_per_sender_lamports: int = 100_000
     urgent_tip_multiplier: float = 5.0
     max_tip_bps_of_order: int = 0
+    private_sender_only: bool = False
     rebroadcast_interval_ms: int = 400
     buy_confirm_timeout_sec: float = 2.0
     buy_max_rebroadcasts: int = 1
     confirm_timeout_sec: float = 30.0
-    confirm_poll_ms: int = 400
+    confirm_poll_ms: int = 150
     confirm_commitment: str = "confirmed"
 
 
@@ -125,9 +127,33 @@ class ExecutionCfg:
     reject_mayhem_coins: bool = True
     unwrap_wsol_after_amm_sell: bool = True
     allow_gpa_pool_fallback: bool = False
-    moonbag_poll_sec: float = 2.0
+    moonbag_poll_sec: float = 1.0
     max_sell_attempts: int = 6
     wallet_balance_refresh_sec: float = 10.0
+    ghost_reconcile_interval_sec: float = 15.0
+    ghost_auto_flatten: bool = True
+    ghost_post_expire_check_sec: float = 8.0
+    pre_buy_holder_check: bool = True
+    pre_buy_max_top10_pct: float = 45.0
+    pre_buy_stealth_min_pct: float = 1.5
+    pre_buy_holder_check_timeout_sec: float = 1.0
+    # Live/Shadow execution alpha guards calibrated on real VPS stream forensics:
+    # - Abort pending buys if price already broke down > 1.2% below signal price (0% win rate falling-knife filter)
+    # - Cap positive chase slippage override (0.0 = use strategy profile default; e.g. 0.05 = +5% max chase)
+    # - Optional inner-curve sweet-spot band for S1/S2 entries (0..100 = disabled by default for unit tests)
+    max_negative_buy_slippage_pct: float = 0.0
+    max_entry_chase_pct: float = 0.0
+    live_s1_s2_curve_min_pct: float = 0.0
+    live_s1_s2_curve_max_pct: float = 100.0
+    # 47k-token empirically validated Cohort-Driven Inner->Outer Pipeline:
+    allowed_branches: Tuple[str, ...] = ()
+    cohort_exit_enabled: bool = False
+    cohort_min_whale_sol: float = 1.0
+    cohort_offload_exit_ratio: float = 0.20
+    cohort_outer_offload_exit_ratio: float = 0.25
+    cohort_derisk_gain_pct: float = 0.60
+    cohort_derisk_sell_fraction: float = 0.60
+    cohort_catastrophe_sl_pct: float = 0.26
 
 
 @dataclass
@@ -216,7 +242,7 @@ def _fill(cls: Any, data: Dict[str, Any]) -> Any:
     for k, v in data.items():
         if k not in known:
             continue
-        if isinstance(v, list) and k in ("tip_accounts", "helius_tip_accounts", "allowed_structures"):
+        if isinstance(v, list) and k in ("tip_accounts", "helius_tip_accounts", "allowed_structures", "allowed_branches"):
             v = tuple(v)
         kwargs[k] = v
     return cls(**kwargs)

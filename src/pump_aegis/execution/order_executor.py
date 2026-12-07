@@ -122,9 +122,13 @@ class TxBroadcaster:
         r.raise_for_status()
         return r.json()
 
-    def _targets(self) -> List[Tuple[str, str]]:
+    @property
+    def has_private_senders(self) -> bool:
+        return any(s.kind in ("jito", "helius_sender") for s in self.senders)
+
+    def _targets(self, include_rpc: bool = True) -> List[Tuple[str, str]]:
         out = [(s.name, s.url) for s in self.senders]
-        if self.rpc is not None:
+        if include_rpc and self.rpc is not None:
             out += [(e.name, e.url) for e in self.rpc.endpoints if e.send]
         seen = set()
         uniq = []
@@ -134,7 +138,7 @@ class TxBroadcaster:
                 uniq.append((name, url))
         return uniq
 
-    async def broadcast(self, tx_b64: str) -> List[str]:
+    async def broadcast(self, tx_b64: str, *, urgent: bool = False, private_only: bool = False) -> List[str]:
         payload = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -154,8 +158,18 @@ class TxBroadcaster:
                 st["err"] += 1
             return None
 
-        results = await asyncio.gather(*(_one(n, u) for n, u in self._targets()))
-        return [r for r in results if r]
+        # When private_only=True and not urgent, isolate tipped tx to private MEV/SWQoS senders first
+        # so public RPCs don't leak it to sandwich bots or burn tips needlessly; fallback to RPC only if all private senders fail.
+        use_private_only = private_only and (not urgent) and self.has_private_senders
+        primary_targets = self._targets(include_rpc=not use_private_only)
+        results = await asyncio.gather(*(_one(n, u) for n, u in primary_targets))
+        accepted = [r for r in results if r]
+        if not accepted and use_private_only and self.rpc is not None:
+            rpc_targets = [(e.name, e.url) for e in self.rpc.endpoints if e.send]
+            if rpc_targets:
+                fb = await asyncio.gather(*(_one(n, u) for n, u in rpc_targets))
+                accepted = [r for r in fb if r]
+        return accepted
 
 
 def parse_fill_from_transaction(tx: Dict[str, Any], wallet: str, mint: str) -> Tuple[int, int, float, Optional[str]]:
@@ -231,7 +245,115 @@ class PumpOrderExecutor:
         self.balance_lamports: Optional[int] = None
         self._meta_cache: "OrderedDict[str, MintMeta]" = OrderedDict()
         self._pool_cache: "OrderedDict[str, AmmPoolInfo]" = OrderedDict()
+        self._inflight_events: Dict[str, asyncio.Event] = {}
+        self._stream_fills: Dict[str, Dict[str, Any]] = {}
         self.orders_sent = 0
+
+    def notify_stream_fill(
+        self,
+        sig: str,
+        *,
+        slot: int = 0,
+        block_time: int = 0,
+        lamports_delta: int = 0,
+        token_delta_raw: int = 0,
+        price_sol_per_m: float = 0.0,
+    ) -> bool:
+        """Fast-path confirmation triggered directly by our live stream seeing our own wallet's trade."""
+        if not sig or sig not in self._inflight_events:
+            return False
+        self._stream_fills[sig] = {
+            "slot": int(slot),
+            "block_time": int(block_time),
+            "lamports_delta": int(lamports_delta),
+            "token_delta_raw": int(token_delta_raw),
+            "price_sol_per_m": float(price_sol_per_m),
+        }
+        self._inflight_events[sig].set()
+        return True
+
+    async def list_wallet_token_balances(self) -> List[Tuple[str, str, int]]:
+        """Scan all non-zero SPL and Token-2022 balances for this wallet, excluding WSOL."""
+        wsol = str(WSOL_MINT)
+        out: List[Tuple[str, str, int]] = []
+        for prog in (str(TOKEN_PROGRAM), str(TOKEN_2022_PROGRAM)):
+            try:
+                rows = await self.rpc.get_token_accounts_by_owner(self.wallet_str, prog)
+            except RpcError as exc:
+                log.debug("token account scan skipped for %s: %s", prog[:8], exc)
+                continue
+            for mint, amt in rows:
+                if mint and mint != wsol and amt > 0:
+                    out.append((mint, prog, amt))
+        return out
+
+    async def check_pre_buy_holder_safety(
+        self,
+        mint: str,
+        token_program: str,
+        observed_buyer_ui: Optional[Dict[str, float]] = None,
+        *,
+        has_genesis: bool = False,
+        max_top10_pct: float = 45.0,
+        stealth_min_pct: float = 1.5,
+        timeout_sec: float = 1.0,
+    ) -> Tuple[bool, str, Dict[str, Any]]:
+        """Zero-cost pre-buy Gate L2/concentration check via standard free `getTokenLargestAccounts`.
+
+        Excludes the bonding-curve ATA, checks Top-10 non-curve concentration, and (when full genesis
+        was observed) flags any top holder carrying >= `stealth_min_pct` of 1B supply without matching
+        curve buys (stealth SPL dispersion / white-wallet insider bag). Fails open on RPC error/timeout.
+        """
+        try:
+            largest = await asyncio.wait_for(self.rpc.get_token_largest_accounts(mint), timeout=max(0.1, timeout_sec))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("pre-buy holder check skipped for %s: %s", mint[:8], exc)
+            return True, "", {"skipped": True}
+        if not largest:
+            return True, "", {"accounts": 0}
+
+        tp = token_program or str(TOKEN_PROGRAM)
+        curve_ata = str(associated_token_address(bonding_curve_pda(mint), mint, tp))
+        total_supply_raw = 1_000_000_000 * 1_000_000  # standard 1B * 1e6 pump.fun supply
+        non_curve: List[Tuple[str, int]] = []
+        for idx, (ata, raw_amt) in enumerate(largest):
+            if ata == curve_ata:
+                continue
+            # Extra safety: if top-1 account holds >15% and matches curve scale when token_program wasn't yet resolved
+            if idx == 0 and raw_amt >= int(total_supply_raw * 0.20) and not any(a == curve_ata for a, _ in largest):
+                continue
+            non_curve.append((ata, raw_amt))
+
+        top10 = non_curve[:10]
+        top10_raw = sum(amt for _, amt in top10)
+        top10_pct = round((top10_raw / total_supply_raw) * 100.0, 2)
+        stats: Dict[str, Any] = {"top10_pct": top10_pct, "holders_checked": len(top10)}
+
+        if max_top10_pct > 0 and top10_pct > max_top10_pct:
+            return False, f"PRE_BUY_TOP10_CONCENTRATED:{top10_pct:.1f}%", stats
+
+        if has_genesis and observed_buyer_ui and stealth_min_pct > 0:
+            stealth_min_raw = int(total_supply_raw * (stealth_min_pct / 100.0))
+            buyer_ata_raw: Dict[str, int] = {}
+            for wallet, ui_amt in observed_buyer_ui.items():
+                if ui_amt <= 0 or not wallet:
+                    continue
+                try:
+                    b_ata = str(associated_token_address(wallet, mint, tp))
+                    buyer_ata_raw[b_ata] = int(ui_amt * 1_000_000)
+                except Exception:  # noqa: BLE001
+                    continue
+            for ata, bal_raw in top10:
+                if bal_raw < stealth_min_raw:
+                    continue
+                bought_raw = buyer_ata_raw.get(ata, 0)
+                if bal_raw > max(int(bought_raw * 1.5), stealth_min_raw) and (bal_raw - bought_raw) >= stealth_min_raw:
+                    pct = round((bal_raw / total_supply_raw) * 100.0, 2)
+                    stats["stealth_ata"] = ata
+                    stats["stealth_pct"] = pct
+                    return False, f"PRE_BUY_STEALTH_SPL_HOLDER:{pct:.1f}%", stats
+
+        return True, "", stats
 
     def _put_meta_cache(self, mint: str, meta: MintMeta) -> None:
         self._meta_cache[mint] = meta
@@ -315,6 +437,38 @@ class PumpOrderExecutor:
         quote_raw = int.from_bytes(accs[1].data[64:72], "little")
         return amm_price_sol_per_m(base_raw, quote_raw, pool.virtual_quote_reserves)
 
+    async def poll_cohort_offload_ratio(
+        self,
+        mint: str,
+        token_program: str,
+        anchor_cohort_init: Dict[str, float],
+    ) -> Optional[float]:
+        """Single `getMultipleAccounts` RPC call reading all Anchor Cohort token ATAs across inner & outer pools!"""
+        if not anchor_cohort_init:
+            return None
+        init_tot = sum(v for v in anchor_cohort_init.values() if v > 0)
+        if init_tot <= 0:
+            return None
+        tp = pk(token_program or TOKEN_PROGRAM)
+        mint_pk = pk(mint)
+        items = [(w, init_ui) for w, init_ui in anchor_cohort_init.items() if init_ui > 0][:10]
+        if not items:
+            return None
+        atas = [str(associated_token_address(pk(w), mint_pk, tp)) for w, _ in items]
+        try:
+            accs = await self.rpc.get_multiple_accounts(atas)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("cohort ATA poll skipped for %s: %s", mint[:8], exc)
+            return None
+        rem_ui = 0.0
+        sub_init = sum(v for _, v in items)
+        for (_w, init_ui), acc in zip(items, accs):
+            cur_ui = 0.0
+            if acc is not None and len(acc.data) >= 72:
+                cur_ui = int.from_bytes(acc.data[64:72], "little") / 1_000_000.0
+            rem_ui += min(init_ui, max(0.0, cur_ui))
+        return round(max(0.0, min(1.0, 1.0 - (rem_ui / max(1e-9, sub_init)))), 4)
+
     # ------------------------------------------------------------------ orders
     def _tip_lamports(self, side: str, urgent: bool, notional_lamports: int = 0) -> int:
         if not self.broadcaster.tip_required:
@@ -334,8 +488,11 @@ class PumpOrderExecutor:
         jito_pool = self.scfg.tip_accounts or DEFAULT_JITO_TIP_ACCOUNTS
         helius_pool = getattr(self.scfg, "helius_tip_accounts", None) or DEFAULT_HELIUS_TIP_ACCOUNTS
         if need_jito and need_helius:
-            jito_amt = max(1, tip_lamports // 2)
-            helius_amt = max(1, tip_lamports - jito_amt)
+            min_each = max(1, int(getattr(self.scfg, "min_tip_per_sender_lamports", 100_000)))
+            half = max(1, tip_lamports // 2)
+            # Never split a small tip below the per-sender effective floor (e.g. 100k -> 50k/50k gets dropped by senders).
+            jito_amt = max(min_each, half) if tip_lamports >= min_each else half
+            helius_amt = max(min_each, tip_lamports - half) if tip_lamports >= min_each else max(1, tip_lamports - half)
             return [
                 tip_ix(self.wallet, random.choice(jito_pool), jito_amt),
                 tip_ix(self.wallet, random.choice(helius_pool), helius_amt),
@@ -362,7 +519,7 @@ class PumpOrderExecutor:
             ixs.append(build_buy_exact_quote_in_v3_ix(self.wallet, mint_pk, tp, spend_lamports, min_tokens_out_raw))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "BUY", "CURVE", error=str(exc))
-        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False, spend_lamports))
+        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False, spend_lamports), urgent=False)
 
     async def sell_curve(
         self,
@@ -382,7 +539,7 @@ class PumpOrderExecutor:
                 ixs.append(build_close_token_account_ix(associated_token_address(self.wallet, mint_pk, tp), self.wallet, self.wallet, tp))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "SELL", "CURVE", error=str(exc))
-        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports))
+        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports), urgent=urgent)
 
     async def sell_amm(
         self,
@@ -410,9 +567,9 @@ class PumpOrderExecutor:
                 ixs.append(build_close_token_account_ix(wsol_ata, self.wallet, self.wallet, TOKEN_PROGRAM))
         except Exception as exc:  # noqa: BLE001
             return OrderResult(False, "BUILD_FAILED", "SELL", "AMM", error=str(exc))
-        return await self._execute(ixs, "SELL", "AMM", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports))
+        return await self._execute(ixs, "SELL", "AMM", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports), urgent=urgent)
 
-    async def _execute(self, ixs: List[Instruction], side: str, venue: str, mint: str, tip_lamports: int) -> OrderResult:
+    async def _execute(self, ixs: List[Instruction], side: str, venue: str, mint: str, tip_lamports: int, *, urgent: bool = False) -> OrderResult:
         t0 = time.monotonic()
         pre_balance_lamports = self.balance_lamports
         try:
@@ -428,104 +585,145 @@ class PumpOrderExecutor:
             return await self._simulate(tx_b64, sig, side, venue, mint, t0)
 
         self.orders_sent += 1
-        accepted = await self.broadcaster.broadcast(tx_b64)
-        if not accepted:
-            return OrderResult(False, "SEND_FAILED", side, venue, sig=sig, error="no sender accepted tx", latency_ms=(time.monotonic() - t0) * 1000)
+        priv_only = bool(getattr(self.scfg, "private_sender_only", False))
+        # Register stream fast-confirm event BEFORE broadcast so ultra-fast processed fills never race past us.
+        fill_ev = asyncio.Event()
+        self._inflight_events[sig] = fill_ev
 
-        timeout_sec = self.scfg.buy_confirm_timeout_sec if side == "BUY" else self.scfg.confirm_timeout_sec
-        max_rebroadcasts = self.scfg.buy_max_rebroadcasts if side == "BUY" else None
-        deadline = t0 + timeout_sec
-        last_rebroadcast = time.monotonic()
-        rebroadcasts_done = 0
-        poll = self.scfg.confirm_poll_ms / 1000.0
-        status: Optional[Dict[str, Any]] = None
-        rebroadcast_tasks: Set[asyncio.Task] = set()
+        async def _broadcast_call() -> List[str]:
+            if priv_only or urgent:
+                return await self.broadcaster.broadcast(tx_b64, urgent=urgent, private_only=priv_only)
+            return await self.broadcaster.broadcast(tx_b64)
+
         try:
-            while time.monotonic() < deadline:
-                await asyncio.sleep(poll)
-                try:
-                    status = (await self.rpc.get_signature_statuses([sig]))[0]
-                except RpcError:
-                    status = None
-                if status is not None:
-                    if status.get("err") is not None:
-                        break
-                    if status.get("confirmationStatus") in ("confirmed", "finalized"):
-                        break
-                now = time.monotonic()
-                if (now - last_rebroadcast) * 1000 >= self.scfg.rebroadcast_interval_ms:
-                    last_rebroadcast = now
-                    if max_rebroadcasts is None or rebroadcasts_done < max_rebroadcasts:
-                        rebroadcasts_done += 1
-                        rb_task = asyncio.create_task(self.broadcaster.broadcast(tx_b64))
-                        rebroadcast_tasks.add(rb_task)
-                        rb_task.add_done_callback(rebroadcast_tasks.discard)
-                    try:
-                        if await self.rpc.get_block_height() > last_valid_height:
-                            status = None
-                            break
-                    except RpcError:
-                        pass
-        finally:
-            for rb in list(rebroadcast_tasks):
-                rb.cancel()
-            if rebroadcast_tasks:
-                await asyncio.gather(*rebroadcast_tasks, return_exceptions=True)
+            accepted = await _broadcast_call()
+            if not accepted:
+                return OrderResult(False, "SEND_FAILED", side, venue, sig=sig, error="no sender accepted tx", latency_ms=(time.monotonic() - t0) * 1000)
 
-        latency = (time.monotonic() - t0) * 1000
-        if status is None:
-            return OrderResult(False, "EXPIRED", side, venue, sig=sig, error="not confirmed before blockhash expiry/timeout", senders_accepted=accepted, latency_ms=latency)
-        if status.get("err") is not None:
-            return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(status.get("slot") or 0), error=str(status["err"]), senders_accepted=accepted, latency_ms=latency)
-
-        tx_json: Optional[Dict[str, Any]] = None
-        for _ in range(8):
+            timeout_sec = self.scfg.buy_confirm_timeout_sec if side == "BUY" else self.scfg.confirm_timeout_sec
+            max_rebroadcasts = self.scfg.buy_max_rebroadcasts if side == "BUY" else None
+            deadline = t0 + timeout_sec
+            last_rebroadcast = time.monotonic()
+            rebroadcasts_done = 0
+            poll = max(0.001, self.scfg.confirm_poll_ms / 1000.0)
+            status: Optional[Dict[str, Any]] = None
+            stream_fill: Optional[Dict[str, Any]] = None
+            rebroadcast_tasks: Set[asyncio.Task] = set()
             try:
-                tx_json = await self.rpc.get_transaction(sig)
-            except RpcError:
-                tx_json = None
-            if tx_json:
-                break
-            await asyncio.sleep(0.4)
-        if not tx_json:
-            # Confirmed on-chain, but archive `getTransaction` lagged: reconcile exact native SOL delta from wallet balance!
-            fallback_lam_delta = 0
-            post_bal = await self.refresh_balance()
-            if pre_balance_lamports is not None and post_bal is not None:
-                fallback_lam_delta = int(post_bal - pre_balance_lamports)
+                while time.monotonic() < deadline:
+                    try:
+                        await asyncio.wait_for(fill_ev.wait(), timeout=poll)
+                        stream_fill = self._stream_fills.pop(sig, None)
+                        if stream_fill is not None:
+                            break
+                    except asyncio.TimeoutError:
+                        pass
+                    try:
+                        status = (await self.rpc.get_signature_statuses([sig]))[0]
+                    except RpcError:
+                        status = None
+                    if status is not None:
+                        if status.get("err") is not None:
+                            break
+                        if status.get("confirmationStatus") in ("confirmed", "finalized"):
+                            break
+                    now = time.monotonic()
+                    if (now - last_rebroadcast) * 1000 >= self.scfg.rebroadcast_interval_ms:
+                        last_rebroadcast = now
+                        if max_rebroadcasts is None or rebroadcasts_done < max_rebroadcasts:
+                            rebroadcasts_done += 1
+                            rb_task = asyncio.create_task(_broadcast_call())
+                            rebroadcast_tasks.add(rb_task)
+                            rb_task.add_done_callback(rebroadcast_tasks.discard)
+                        try:
+                            if await self.rpc.get_block_height() > last_valid_height:
+                                status = None
+                                break
+                        except RpcError:
+                            pass
+            finally:
+                for rb in list(rebroadcast_tasks):
+                    rb.cancel()
+                if rebroadcast_tasks:
+                    await asyncio.gather(*rebroadcast_tasks, return_exceptions=True)
+
+            latency = (time.monotonic() - t0) * 1000
+            if stream_fill is not None:
+                lam = int(stream_fill["lamports_delta"])
+                tok = int(stream_fill["token_delta_raw"])
+                price = float(stream_fill["price_sol_per_m"])
+                if self.balance_lamports is not None and lam != 0:
+                    self.balance_lamports += lam
+                return OrderResult(
+                    True,
+                    "CONFIRMED",
+                    side,
+                    venue,
+                    sig=sig,
+                    slot=int(stream_fill["slot"]),
+                    block_time=int(stream_fill["block_time"]),
+                    lamports_delta=lam,
+                    token_delta_raw=tok,
+                    price_sol_per_m=price,
+                    senders_accepted=accepted,
+                    latency_ms=latency,
+                )
+            if status is None:
+                return OrderResult(False, "EXPIRED", side, venue, sig=sig, error="not confirmed before blockhash expiry/timeout", senders_accepted=accepted, latency_ms=latency)
+            if status.get("err") is not None:
+                return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(status.get("slot") or 0), error=str(status["err"]), senders_accepted=accepted, latency_ms=latency)
+
+            tx_json: Optional[Dict[str, Any]] = None
+            for _ in range(8):
+                try:
+                    tx_json = await self.rpc.get_transaction(sig)
+                except RpcError:
+                    tx_json = None
+                if tx_json:
+                    break
+                await asyncio.sleep(0.2)
+            if not tx_json:
+                # Confirmed on-chain, but archive `getTransaction` lagged: reconcile exact native SOL delta from wallet balance!
+                fallback_lam_delta = 0
+                post_bal = await self.refresh_balance()
+                if pre_balance_lamports is not None and post_bal is not None:
+                    fallback_lam_delta = int(post_bal - pre_balance_lamports)
+                return OrderResult(
+                    True,
+                    "CONFIRMED",
+                    side,
+                    venue,
+                    sig=sig,
+                    slot=int(status.get("slot") or 0),
+                    lamports_delta=fallback_lam_delta,
+                    error="tx_body_unavailable",
+                    senders_accepted=accepted,
+                    latency_ms=latency,
+                )
+            lam, tok, price, err = parse_fill_from_transaction(tx_json, self.wallet_str, mint)
+            if err is not None:
+                return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), error=err, senders_accepted=accepted, latency_ms=latency)
+            if price <= 0 and tok != 0:
+                price = abs(lam) / 1e9 / (abs(tok) / 1e6) * 1e6
+            if self.balance_lamports is not None:
+                self.balance_lamports += lam
             return OrderResult(
                 True,
                 "CONFIRMED",
                 side,
                 venue,
                 sig=sig,
-                slot=int(status.get("slot") or 0),
-                lamports_delta=fallback_lam_delta,
-                error="tx_body_unavailable",
+                slot=int(tx_json.get("slot", 0)),
+                block_time=int(tx_json.get("blockTime") or 0),
+                lamports_delta=lam,
+                token_delta_raw=tok,
+                price_sol_per_m=price,
                 senders_accepted=accepted,
                 latency_ms=latency,
             )
-        lam, tok, price, err = parse_fill_from_transaction(tx_json, self.wallet_str, mint)
-        if err is not None:
-            return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), error=err, senders_accepted=accepted, latency_ms=latency)
-        if price <= 0 and tok != 0:
-            price = abs(lam) / 1e9 / (abs(tok) / 1e6) * 1e6
-        if self.balance_lamports is not None:
-            self.balance_lamports += lam
-        return OrderResult(
-            True,
-            "CONFIRMED",
-            side,
-            venue,
-            sig=sig,
-            slot=int(tx_json.get("slot", 0)),
-            block_time=int(tx_json.get("blockTime") or 0),
-            lamports_delta=lam,
-            token_delta_raw=tok,
-            price_sol_per_m=price,
-            senders_accepted=accepted,
-            latency_ms=latency,
-        )
+        finally:
+            self._inflight_events.pop(sig, None)
+            self._stream_fills.pop(sig, None)
 
     async def _simulate(self, tx_b64: str, sig: str, side: str, venue: str, mint: str, t0: float) -> OrderResult:
         try:

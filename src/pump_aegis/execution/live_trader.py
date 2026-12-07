@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Set
 
 import numpy as np
 
+from pump_aegis.chain.constants import WSOL_MINT
 from pump_aegis.config import StrategyConfig
 from pump_aegis.execution.curve_math import (
     min_sol_out_for_price,
@@ -72,12 +73,17 @@ class LiveTrader:
         self.cancelled_buys: List[PositionRecord] = []
         self._closed_grad_flags: Dict[str, bool] = {}
         self._sell_inflight: Set[str] = set()
+        self._ghost_flattening: Set[str] = set()
         self._states: "OrderedDict[str, TokenLiveState]" = OrderedDict()
         self._amm_prices: Dict[str, float] = {}
         self._graduated: Set[str] = set()
         self._tasks: Set[asyncio.Task] = set()
         self.order_log: Deque[Dict[str, Any]] = deque(maxlen=200)
         self.rejected_signals: int = 0
+        self.ghost_stats: Dict[str, int] = {"detected": 0, "flattened": 0, "failed": 0}
+        # Adverse-selection tracker: monitor cancelled/rejected signals for 60s post-signal price action.
+        self._missed_signals: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._missed_outcomes: Deque[Dict[str, Any]] = deque(maxlen=500)
         self._stop = False
 
     def _remember_state(self, state: TokenLiveState) -> None:
@@ -165,8 +171,10 @@ class LiveTrader:
         if self._stop or mint in self._pending_buys or mint in self.active_positions:
             return None
         ecfg = self.live_cfg.execution
+        st_quote = self._states.get(mint)
         if state is not None:
             self._remember_state(state)
+            st_quote = state
             if ecfg.reject_cashback_coins and state.is_cashback:
                 self.rejected_signals += 1
                 self.store.record_risk_event("ENTRY_REJECTED", "CASHBACK_COIN_V3_UNSUPPORTED", mint)
@@ -179,6 +187,37 @@ class LiveTrader:
                 self.rejected_signals += 1
                 self.store.record_risk_event("ENTRY_REJECTED", f"HIGH_FEE_BPS:{state.fee_bps_total}", mint)
                 return None
+        if ecfg.allowed_branches and card.branch not in ecfg.allowed_branches:
+            self.rejected_signals += 1
+            reason = f"BRANCH_DISABLED:{card.branch}"
+            self._track_missed_signal(mint, card.token_symbol, card.structure, card.branch, card.signal_price_sol_per_m, reason)
+            if self.audit is not None:
+                self.audit.record_decision("ENTRY_REJECTED", mint=mint, symbol=card.token_symbol, structure=card.structure, branch=card.branch, reason=reason)
+            return None
+        if card.structure in ("S1", "S2") and (
+            card.curve_pct < ecfg.live_s1_s2_curve_min_pct or card.curve_pct > ecfg.live_s1_s2_curve_max_pct
+        ):
+            self.rejected_signals += 1
+            reason = f"CURVE_REGIME_OUTSIDE_BAND:{card.curve_pct:.1f}%"
+            self._track_missed_signal(
+                mint=mint,
+                symbol=card.token_symbol,
+                structure=card.structure,
+                branch=card.branch,
+                signal_price=card.signal_price_sol_per_m,
+                reason=reason,
+            )
+            if self.audit is not None:
+                self.audit.record_decision(
+                    "ENTRY_REJECTED",
+                    mint=mint,
+                    symbol=card.token_symbol,
+                    structure=card.structure,
+                    branch=card.branch,
+                    reason=reason,
+                    curve_pct=round(card.curve_pct, 2),
+                )
+            return None
         decision = self.risk.check_entry(
             card,
             open_positions=len(self.active_positions) + len(self._pending_buys),
@@ -187,6 +226,14 @@ class LiveTrader:
         )
         if not decision.ok:
             self.rejected_signals += 1
+            self._track_missed_signal(
+                mint=mint,
+                symbol=card.token_symbol,
+                structure=card.structure,
+                branch=card.branch,
+                signal_price=card.signal_price_sol_per_m,
+                reason=f"REJECTED:{decision.reason}",
+            )
             if self.audit is not None:
                 self.audit.record_decision(
                     "ENTRY_REJECTED",
@@ -202,6 +249,8 @@ class LiveTrader:
                 self._alert(f"entry blocked {mint[:8]}… {decision.reason}", "risk")
             return None
         pos = self.exit_machine.create_pending_position(card, order_sol=decision.order_sol)
+        if ecfg.max_entry_chase_pct > 0:
+            pos.max_buy_slippage_pct = min(pos.max_buy_slippage_pct, ecfg.max_entry_chase_pct)
         pos.mode = self.mode
         pos.token_program = state.token_program if state is not None else ""
         self._pending_buys[mint] = pos
@@ -223,8 +272,88 @@ class LiveTrader:
         self._spawn(self._run_buy(pos), f"buy:{mint[:8]}")
         return pos
 
+    def on_self_trade_event(self, ev: Any) -> bool:
+        """0ms stream fast-confirm: wake in-flight executor wait immediately when our own tx lands on stream."""
+        sig = str(getattr(ev, "signature", "") or "")
+        if not sig or not hasattr(self.executor, "notify_stream_fill"):
+            return False
+        raw_tok = int(getattr(ev, "raw_token_units", 0) or 0)
+        raw_lam = int(getattr(ev, "raw_lamports", 0) or 0)
+        tok_ui = float(getattr(ev, "token_amount_ui", 0.0) or 0.0)
+        sol_amt = float(getattr(ev, "sol_amount", 0.0) or 0.0)
+        price = (sol_amt / (tok_ui / 1_000_000.0)) if (tok_ui > 0 and sol_amt > 0) else 0.0
+        is_buy = str(getattr(getattr(ev, "kind", None), "value", "")) == "BUY"
+        return self.executor.notify_stream_fill(
+            sig,
+            slot=int(getattr(ev, "slot", 0) or 0),
+            block_time=int(getattr(ev, "block_time", 0) or 0),
+            lamports_delta=-raw_lam if is_buy else raw_lam,
+            token_delta_raw=raw_tok if is_buy else -raw_tok,
+            price_sol_per_m=price,
+        )
+
+    def _track_missed_signal(
+        self,
+        mint: str,
+        symbol: str,
+        structure: str,
+        branch: str,
+        signal_price: float,
+        reason: str,
+    ) -> None:
+        if signal_price <= 0 or mint in self._missed_signals or mint in self.active_positions:
+            return
+        self._missed_signals[mint] = {
+            "mint": mint,
+            "symbol": symbol,
+            "structure": structure,
+            "branch": branch,
+            "signal_price": float(signal_price),
+            "peak_price": float(signal_price),
+            "last_price": float(signal_price),
+            "reason": reason[:120],
+            "created_ts": int(time.time()),
+        }
+        self._missed_signals.move_to_end(mint)
+        while len(self._missed_signals) > 300:
+            self._missed_signals.popitem(last=False)
+
+    def _update_missed_signal_tick(self, state: TokenLiveState, now_ts: int) -> None:
+        rec = self._missed_signals.get(state.mint)
+        if rec is None:
+            return
+        p = state.outer_last_price_sol_per_m if state.is_outer_pool else state.last_price_sol_per_m
+        if p > 0:
+            rec["last_price"] = p
+            if p > rec["peak_price"]:
+                rec["peak_price"] = p
+        if now_ts - rec["created_ts"] >= 60:
+            self._finalize_missed_signal(state.mint)
+
+    def _finalize_missed_signal(self, mint: str) -> None:
+        rec = self._missed_signals.pop(mint, None)
+        if rec is None:
+            return
+        sp = rec["signal_price"]
+        peak_pct = round(((rec["peak_price"] / sp) - 1.0) * 100.0, 2) if sp > 0 else 0.0
+        end_pct = round(((rec["last_price"] / sp) - 1.0) * 100.0, 2) if sp > 0 else 0.0
+        out = {
+            "mint": mint,
+            "symbol": rec["symbol"],
+            "structure": rec["structure"],
+            "branch": rec["branch"],
+            "reason": rec["reason"],
+            "peak_gain_60s_pct": peak_pct,
+            "end_gain_60s_pct": end_pct,
+        }
+        self._missed_outcomes.append(out)
+        if self.audit is not None:
+            self.audit.record_decision("MISSED_SIGNAL_OUTCOME", **out)
+
     def on_tick(self, state: TokenLiveState, tick_res: TickUpdateResult, slot: int, block_time: int) -> Optional[PositionRecord]:
         mint = state.mint
+        if mint in self._missed_signals:
+            self._update_missed_signal_tick(state, block_time or int(time.time()))
         pos = self.active_positions.get(mint)
         if pos is None and mint not in self._pending_buys:
             return None
@@ -242,7 +371,22 @@ class LiveTrader:
         if pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG:
             return None  # managed by the PumpSwap price poller
         prev_state = pos.state
-        inst = self.exit_machine.evaluate_tick(pos, state, tick_res, slot, block_time)
+        ecfg = self.live_cfg.execution
+        if ecfg.cohort_exit_enabled:
+            inst = self.exit_machine.evaluate_cohort_tick(
+                pos,
+                state,
+                tick_res,
+                slot,
+                block_time,
+                offload_exit_ratio=ecfg.cohort_offload_exit_ratio,
+                outer_offload_exit_ratio=ecfg.cohort_outer_offload_exit_ratio,
+                derisk_gain_pct=ecfg.cohort_derisk_gain_pct,
+                derisk_sell_fraction=ecfg.cohort_derisk_sell_fraction,
+                catastrophe_sl_pct=ecfg.cohort_catastrophe_sl_pct,
+            )
+        else:
+            inst = self.exit_machine.evaluate_tick(pos, state, tick_res, slot, block_time)
         if inst is not None and pos.pending_exit is not None:
             self._spawn(self._run_sell(pos), f"sell:{mint[:8]}")
         elif pos.state != prev_state:
@@ -295,8 +439,35 @@ class LiveTrader:
             fee_bps = self._fee_bps(mint)
             if ecfg.max_allowed_fee_bps > 0 and fee_bps > ecfg.max_allowed_fee_bps:
                 return self._cancel_buy(pos, f"BUY_CANCELLED_HIGH_FEE_BPS:{fee_bps}")
-            spend = int(round(pos.order_sol * 1e9))
             st_quote = self._states.get(mint)
+            if (
+                ecfg.max_negative_buy_slippage_pct > 0
+                and st_quote is not None
+                and st_quote.last_price_sol_per_m > 0
+                and pos.signal_price_sol_per_m > 0
+            ):
+                min_ok_price = pos.signal_price_sol_per_m * (1.0 - ecfg.max_negative_buy_slippage_pct)
+                if st_quote.last_price_sol_per_m < min_ok_price:
+                    drop_pct = ((st_quote.last_price_sol_per_m / pos.signal_price_sol_per_m) - 1.0) * 100.0
+                    return self._cancel_buy(pos, f"BUY_CANCELLED_MOMENTUM_BROKEN ({drop_pct:.2f}%)")
+            if (
+                ecfg.pre_buy_holder_check
+                and not self.executor.simulate_only
+                and hasattr(self.executor, "check_pre_buy_holder_safety")
+            ):
+                ok_hold, hold_reason, hold_stats = await self.executor.check_pre_buy_holder_safety(
+                    mint,
+                    token_program,
+                    observed_buyer_ui=st_quote.wallet_cum_bought_tokens if st_quote is not None else None,
+                    has_genesis=bool(st_quote.has_genesis_mint) if st_quote is not None else False,
+                    max_top10_pct=ecfg.pre_buy_max_top10_pct,
+                    stealth_min_pct=ecfg.pre_buy_stealth_min_pct,
+                    timeout_sec=ecfg.pre_buy_holder_check_timeout_sec,
+                )
+                if not ok_hold:
+                    self.store.record_risk_event("PRE_BUY_HOLDER_BLOCKED", f"{hold_reason} {hold_stats}", mint)
+                    return self._cancel_buy(pos, hold_reason)
+            spend = int(round(pos.order_sol * 1e9))
             if st_quote is not None and st_quote.last_v_sol_lamports > 0 and st_quote.last_v_tok_raw > 0:
                 # Quote against actual post-trade virtual reserves so large impulse buys do not cause false slippage rejects.
                 expected_tok = quote_tokens_out_for_sol_in(
@@ -310,6 +481,8 @@ class LiveTrader:
             self._log_order(pos, res)
             pos.buy_sig = res.sig
             if not res.ok:
+                if res.status == "EXPIRED" and not self.executor.simulate_only and self.live_cfg.execution.ghost_post_expire_check_sec > 0:
+                    self._spawn(self._verify_expired_buy_not_landed(mint, token_program), f"ghost-chk:{mint[:8]}")
                 return self._cancel_buy(pos, f"BUY_{res.status}: {res.error[:160]}", error=True)
 
             tokens = res.token_delta_raw
@@ -335,6 +508,9 @@ class LiveTrader:
                 fill_ts=fill_ts,
                 fill_price_sol_per_m=price,
             )
+            st_snap = self._states.get(mint)
+            if st_snap is not None:
+                pos.anchor_cohort_init = st_snap.snapshot_anchor_cohort(min_whale_sol=ecfg.cohort_min_whale_sol)
             self.active_positions[mint] = pos
             if self.audit is not None:
                 slip_pct = ((price / pos.signal_price_sol_per_m) - 1.0) * 100.0 if pos.signal_price_sol_per_m > 0 else 0.0
@@ -399,6 +575,14 @@ class LiveTrader:
             del self.cancelled_buys[: len(self.cancelled_buys) - self._MAX_CLOSED_MEM]
         self._pending_buys.pop(pos.mint, None)
         self._pending_emergency_notes.pop(pos.mint, None)
+        self._track_missed_signal(
+            mint=pos.mint,
+            symbol=pos.token_symbol,
+            structure=pos.structure,
+            branch=pos.branch,
+            signal_price=pos.signal_price_sol_per_m,
+            reason=reason,
+        )
         if self.audit is not None:
             self.audit.record_decision(
                 "BUY_CANCELLED",
@@ -575,25 +759,140 @@ class LiveTrader:
             f"({pos.realized_pnl_pct:+.1f}%) | day {self.risk.daily_net_sol:+.4f} SOL"
         )
 
+    # ------------------------------------------------------------------ ghost position reconciler
+    async def _verify_expired_buy_not_landed(self, mint: str, token_program: str) -> None:
+        """After a 2s buy EXPIRED, re-check wallet balance once after a short delay to catch late-landed ghost buys."""
+        delay = max(0.0, float(self.live_cfg.execution.ghost_post_expire_check_sec))
+        if delay > 0:
+            await asyncio.sleep(delay)
+        if self._stop or mint in self.active_positions or mint in self._pending_buys or mint in self._sell_inflight or mint in self._ghost_flattening:
+            return
+        try:
+            bal = await self.executor.token_balance_raw(mint, token_program)
+        except Exception:  # noqa: BLE001
+            return
+        if bal > 0:
+            await self._handle_ghost_token(mint, token_program, bal, source="EXPIRED_BUY_RECHECK")
+
+    async def reconcile_ghost_positions(self) -> int:
+        """Scan wallet SPL/Token-2022 balances for unmanaged (orphan/ghost) tokens and auto-flatten them."""
+        if self.executor.simulate_only or not hasattr(self.executor, "list_wallet_token_balances"):
+            return 0
+        try:
+            balances = await self.executor.list_wallet_token_balances()
+        except Exception:  # noqa: BLE001
+            return 0
+        _IGNORED_MINTS = {
+            str(WSOL_MINT),
+            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
+            "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
+        }
+        detected = 0
+        for mint, token_program, raw_bal in balances:
+            if (
+                raw_bal <= 0
+                or mint in _IGNORED_MINTS
+                or mint in self.active_positions
+                or mint in self._pending_buys
+                or mint in self._sell_inflight
+                or mint in self._ghost_flattening
+            ):
+                continue
+            detected += 1
+            await self._handle_ghost_token(mint, token_program, raw_bal, source="WALLET_SCAN")
+        return detected
+
+    async def _handle_ghost_token(self, mint: str, token_program: str, raw_bal: int, source: str) -> None:
+        if mint in self._ghost_flattening:
+            return
+        self._ghost_flattening.add(mint)
+        try:
+            self.ghost_stats["detected"] += 1
+            detail = f"source={source} raw_bal={raw_bal}"
+            self.store.record_risk_event("GHOST_POSITION_DETECTED", detail, mint)
+            if self.audit is not None:
+                self.audit.record_decision("GHOST_POSITION_DETECTED", mint=mint, raw_bal=raw_bal, source=source)
+            self._alert(f"GHOST POSITION DETECTED {mint[:8]}… ({detail})", "risk")
+            if not self.live_cfg.execution.ghost_auto_flatten:
+                return
+            is_grad = mint in self._graduated
+            try:
+                meta = await self.executor.resolve_mint_meta(mint, refresh=True)
+                if meta.token_program:
+                    token_program = meta.token_program
+                if meta.complete:
+                    is_grad = True
+                    self._graduated.add(mint)
+            except Exception:  # noqa: BLE001
+                pass
+            prio = int(self.cfg.exit.priority_fee_escalation_lamports[-1])
+            if is_grad:
+                res = await self.executor.sell_amm(
+                    mint, raw_bal, 1, token_program, prio, urgent=True, close_base_ata=True
+                )
+            else:
+                res = await self.executor.sell_curve(
+                    mint, raw_bal, 1, token_program, prio, urgent=True, close_ata=True
+                )
+            if res.ok:
+                self.ghost_stats["flattened"] += 1
+                self.store.record_risk_event("GHOST_POSITION_FLATTENED", f"sig={res.sig[:16]} lam={res.lamports_delta}", mint)
+                if self.audit is not None:
+                    self.audit.record_decision(
+                        "GHOST_POSITION_FLATTENED",
+                        mint=mint,
+                        venue=res.venue,
+                        sig=res.sig,
+                        lamports_delta=res.lamports_delta,
+                        source=source,
+                    )
+                self._alert(f"GHOST FLATTENED {mint[:8]}… +{res.lamports_delta / 1e9:.4f} SOL ({res.venue})", "fill")
+            else:
+                self.ghost_stats["failed"] += 1
+                self.store.record_risk_event("GHOST_FLATTEN_FAILED", res.error[:200], mint)
+                self._alert(f"GHOST FLATTEN FAILED {mint[:8]}… {res.error[:120]}", "error")
+        finally:
+            self._ghost_flattening.discard(mint)
+
     # ------------------------------------------------------------------ background maintenance
     async def maintenance_loop(self, engine_pools: Optional[Dict[str, TokenLiveState]] = None) -> None:
         ecfg = self.live_cfg.execution
         last_bal = 0.0
+        last_ghost = 0.0
         while not self._stop:
             try:
                 await self.maintenance_once(engine_pools)
-                if time.monotonic() - last_bal >= ecfg.wallet_balance_refresh_sec:
-                    last_bal = time.monotonic()
+                now_m = time.monotonic()
+                if now_m - last_bal >= ecfg.wallet_balance_refresh_sec:
+                    last_bal = now_m
                     await self.executor.refresh_balance()
+                if ecfg.ghost_reconcile_interval_sec > 0 and (now_m - last_ghost) >= ecfg.ghost_reconcile_interval_sec:
+                    last_ghost = now_m
+                    await self.reconcile_ghost_positions()
             except Exception:  # noqa: BLE001
                 log.exception("maintenance tick failed")
             await asyncio.sleep(ecfg.moonbag_poll_sec)
 
     async def maintenance_once(self, engine_pools: Optional[Dict[str, TokenLiveState]] = None) -> None:
         now = int(time.time())
+        for m_miss, rec in list(self._missed_signals.items()):
+            st_m = (engine_pools or {}).get(m_miss) or self._states.get(m_miss)
+            if st_m is not None:
+                self._update_missed_signal_tick(st_m, now)
+            elif now - rec["created_ts"] >= 60:
+                self._finalize_missed_signal(m_miss)
         for mint, pos in list(self.active_positions.items()):
             if mint in self._sell_inflight:
                 continue
+            ecfg = self.live_cfg.execution
+            if (
+                ecfg.cohort_exit_enabled
+                and pos.anchor_cohort_init
+                and hasattr(self.executor, "poll_cohort_offload_ratio")
+            ):
+                polled_off = await self.executor.poll_cohort_offload_ratio(mint, pos.token_program, pos.anchor_cohort_init)
+                if polled_off is not None:
+                    pos.anchor_offload_ratio = max(pos.anchor_offload_ratio, polled_off)
             if pos.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG:
                 price = await self.executor.amm_price(mint)
                 if price <= 0:
@@ -612,6 +911,19 @@ class LiveTrader:
                         # Persist moonbag open anchor & 20x+ trailing peak high-water mark across restarts!
                         self.store.upsert_position(pos)
             elif pos.pending_exit is None and pos.state == PositionLifecycleState.HOLDING_INNER:
+                req_off = ecfg.cohort_outer_offload_exit_ratio if pos.inner_tp1_done else ecfg.cohort_offload_exit_ratio
+                if ecfg.cohort_exit_enabled and pos.anchor_cohort_init and pos.anchor_offload_ratio >= req_off:
+                    st_c = self._states.get(mint)
+                    self.exit_machine._issue_exit(
+                        pos=pos,
+                        reason=PositionLifecycleState.EXIT_ALL_EMERGENCY,
+                        sell_fraction=pos.remaining_fraction,
+                        slot=0,
+                        ts=now,
+                        price=(st_c.last_price_sol_per_m if st_c is not None and st_c.last_price_sol_per_m > 0 else pos.fill_price_sol_per_m),
+                        urgent=True,
+                        note=f"Polled cohort ATA offload={pos.anchor_offload_ratio:.0%} >= {req_off:.0%}",
+                    )
                 in_engine = engine_pools is None or mint in engine_pools
                 hold_elapsed = (now - pos.fill_ts) if pos.fill_ts > 0 else 0
                 stale = pos.fill_ts > 0 and hold_elapsed > pos.max_hold_sec + 60
@@ -716,6 +1028,35 @@ class LiveTrader:
     def stop(self) -> None:
         self._stop = True
 
+    def adverse_selection_summary(self) -> Dict[str, Any]:
+        done = list(self._missed_outcomes)
+        n_m = len(done)
+        filled_mean = (
+            round(float(np.mean([p.realized_pnl_pct for p in self.closed_positions])), 2)
+            if self.closed_positions
+            else 0.0
+        )
+        if n_m == 0:
+            return {
+                "tracking_missed": len(self._missed_signals),
+                "completed_missed": 0,
+                "missed_mean_peak_60s_pct": 0.0,
+                "missed_mean_end_60s_pct": 0.0,
+                "missed_winners_gt20_pct": 0.0,
+                "filled_mean_ev_pct": filled_mean,
+            }
+        peaks = [float(x["peak_gain_60s_pct"]) for x in done]
+        ends = [float(x["end_gain_60s_pct"]) for x in done]
+        gt20 = sum(1 for v in peaks if v >= 20.0)
+        return {
+            "tracking_missed": len(self._missed_signals),
+            "completed_missed": n_m,
+            "missed_mean_peak_60s_pct": round(sum(peaks) / n_m, 2),
+            "missed_mean_end_60s_pct": round(sum(ends) / n_m, 2),
+            "missed_winners_gt20_pct": round(gt20 / n_m * 100.0, 1),
+            "filled_mean_ev_pct": filled_mean,
+        }
+
     # ------------------------------------------------------------------ reporting
     def summary(self) -> Dict[str, Any]:
         n = len(self.closed_positions)
@@ -730,6 +1071,8 @@ class LiveTrader:
             "cancelled_buys": len(self.cancelled_buys),
             "rejected_signals": self.rejected_signals,
             "open_exposure_sol": round(self.open_exposure_sol(), 6),
+            "ghost_reconciler": dict(self.ghost_stats),
+            "adverse_selection": self.adverse_selection_summary(),
             "risk": self.risk.snapshot(),
         }
         if n == 0:

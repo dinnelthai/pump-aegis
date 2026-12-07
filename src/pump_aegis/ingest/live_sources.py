@@ -206,7 +206,7 @@ class HeliusTransactionSource(BaseSource):
                                 "encoding": "jsonParsed",
                                 "transactionDetails": "full",
                                 "showRewards": False,
-                                "maxSupportedTransactionVersion": 0,
+                                "maxSupportedTransactionVersion": 1,
                             },
                         ],
                     }

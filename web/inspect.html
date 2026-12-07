@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PUMP-AEGIS // CA 内盘筹码与排雷指标体检台</title>
+  <style>
+    :root {
+      --bg: #02050d;
+      --panel: rgba(9, 17, 34, 0.96);
+      --border: rgba(0, 229, 255, 0.24);
+      --mint: #00ffa3;
+      --cyan: #00e5ff;
+      --amber: #ffb800;
+      --rose: #ff2a5f;
+      --text: #e2e8f0;
+      --dim: #94a3b8;
+      --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(ellipse 65% 40% at 20% 5%, rgba(0, 229, 255, 0.12), transparent 70%),
+        radial-gradient(ellipse 55% 45% at 85% 90%, rgba(0, 255, 163, 0.09), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      padding: 18px 20px 56px;
+      line-height: 1.45;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .wrap { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .panel {
+      background: linear-gradient(160deg, rgba(10, 19, 38, 0.96), rgba(4, 9, 20, 0.98));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-dot {
+      width: 11px; height: 11px; border-radius: 50%;
+      background: var(--mint); box-shadow: 0 0 14px var(--mint);
+    }
+    .btn {
+      padding: 8px 14px; border-radius: 9px; border: 1px solid rgba(0, 229, 255, 0.4);
+      background: rgba(0, 229, 255, 0.1); color: #cffafe; font-size: 12px; font-weight: 700;
+      cursor: pointer; text-decoration: none; transition: all 0.16s ease;
+    }
+    .btn:hover { border-color: var(--mint); background: rgba(0, 255, 163, 0.16); color: #fff; }
+    .btn-primary {
+      padding: 12px 24px; font-size: 14px; border-color: var(--mint);
+      background: linear-gradient(135deg, rgba(0, 255, 163, 0.24), rgba(0, 229, 255, 0.20));
+      color: #ecfdf5; box-shadow: 0 0 22px rgba(0, 255, 163, 0.18);
+    }
+    .search-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ca-input {
+      flex: 1; min-width: 280px; padding: 12px 16px; border-radius: 10px;
+      border: 1px solid rgba(0, 229, 255, 0.38); background: rgba(2, 6, 16, 0.9);
+      color: #fff; font-size: 14px; outline: none;
+    }
+    .ca-input:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(0, 255, 163, 0.2); }
+    .chips-row { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .chip {
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.85); color: #cbd5e1;
+    }
+    .chip:hover { border-color: var(--cyan); color: #fff; }
+    .chip-sig { border-color: rgba(0, 255, 163, 0.45); color: #a7f3d0; }
+    .chip-blk { border-color: rgba(255, 42, 95, 0.45); color: #fda4af; }
+
+    .verdict-box {
+      border-radius: 14px; padding: 16px 20px; display: flex; justify-content: space-between;
+      align-items: center; gap: 14px; flex-wrap: wrap;
+    }
+    .verdict-ACTIONABLE_ALPHA {
+      background: linear-gradient(135deg, rgba(0, 255, 163, 0.16), rgba(4, 18, 22, 0.95));
+      border: 1px solid rgba(0, 255, 163, 0.65);
+    }
+    .verdict-CLEAN_WATCH {
+      background: linear-gradient(135deg, rgba(255, 184, 0, 0.14), rgba(18, 14, 6, 0.95));
+      border: 1px solid rgba(255, 184, 0, 0.55);
+    }
+    .verdict-BLOCKED_LETHAL_GATE {
+      background: linear-gradient(135deg, rgba(255, 42, 95, 0.18), rgba(22, 6, 12, 0.96));
+      border: 1px solid rgba(255, 42, 95, 0.68);
+    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; }
+    .kpi {
+      background: rgba(5, 11, 24, 0.9); border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 11px; padding: 12px 14px;
+    }
+    .kpi-label { font-size: 11px; color: var(--dim); display: flex; justify-content: space-between; }
+    .kpi-val { font-size: 21px; font-weight: 800; margin-top: 5px; color: #fff; }
+    .kpi-sub { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+
+    .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    @media (max-width: 1024px) { .two-col { grid-template-columns: 1fr; } }
+
+    .sec-title { font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: #e2e8f0; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .gate-list { display: flex; flex-direction: column; gap: 8px; }
+    .gate-row {
+      display: grid; grid-template-columns: 82px 1fr auto; gap: 10px; align-items: center;
+      padding: 10px 12px; border-radius: 10px; background: rgba(3, 8, 18, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .gate-pass { border-left: 3px solid var(--mint); }
+    .gate-fail { border-left: 3px solid var(--rose); background: rgba(45, 8, 18, 0.5); }
+    .pill-pass { padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 800; background: rgba(0, 255, 163, 0.16); color: var(--mint); border: 1px solid rgba(0, 255, 163, 0.4); }
+    .pill-fail { padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 800; background: rgba(255, 42, 95, 0.22); color: #fda4af; border: 1px solid rgba(255, 42, 95, 0.5); }
+
+    .score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .score-card {
+      border-radius: 11px; padding: 13px 14px; background: rgba(4, 10, 22, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .score-card.matched { border-color: var(--mint); box-shadow: 0 0 20px rgba(0, 255, 163, 0.14); }
+    .sc-item { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.12); }
+    .sc-item:last-child { border-bottom: none; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
+    th { color: var(--dim); font-size: 11px; font-weight: 700; }
+    .hidden { display: none !important; }
+    .bar-wrap { height: 7px; border-radius: 999px; background: rgba(30, 41, 59, 0.9); overflow: hidden; margin-top: 7px; }
+    .bar-inner { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--cyan), var(--mint)); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="panel topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="mono" style="font-size:15px;font-weight:900;letter-spacing:0.06em;">
+            PUMP-AEGIS // <span style="color:var(--mint)">CA 内盘筹码与排雷指标体检台</span>
+          </div>
+          <div style="font-size:12px;color:var(--dim);">
+            输入任意 Pump.fun 合约地址 (CA)，实时穿透链上曲线 PDA、前 10 大持仓与交易流，逐项评测 8 道排雷门 + 跨内外盘筹码结构
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <a href="/" class="btn mono">← 返回 OMEGA 实盘主控台</a>
+      </div>
+    </header>
+
+    <section class="panel">
+      <form id="ca-form" class="search-row" onsubmit="handleInspect(event)">
+        <input
+          id="ca-input"
+          class="ca-input mono"
+          type="text"
+          placeholder="粘贴 Pump.fun 代币合约地址 (CA，如 ...pump) 回车立即体检"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="btn-submit" type="submit" class="btn btn-primary mono">⚡ 立即评测 CA</button>
+      </form>
+      <div id="recent-chips" class="chips-row mono">
+        <span style="font-size:11px;color:var(--dim);">实时候选池快选：加载中…</span>
+      </div>
+      <div id="err-box" class="hidden mono" style="margin-top:12px;padding:10px 14px;border-radius:9px;background:rgba(255,42,95,0.16);border:1px solid rgba(255,42,95,0.5);color:#fda4af;font-size:12px;"></div>
+    </section>
+
+    <div id="loading-box" class="panel hidden mono" style="text-align:center;padding:34px;color:var(--cyan);font-size:13px;">
+      ⏳ 正在穿透链上 BondingCurve PDA、回放创世/近期成交序列并核验前 10 大持仓暗仓…
+    </div>
+
+    <div id="report-root" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+      <div id="verdict-banner" class="verdict-box">
+        <div>
+          <div id="v-headline" style="font-size:18px;font-weight:900;"></div>
+          <div id="v-sub" class="mono" style="font-size:12px;color:#cbd5e1;margin-top:4px;"></div>
+        </div>
+        <div class="mono" style="text-align:right;font-size:11px;color:#cbd5e1;">
+          <div id="v-source"></div>
+          <div id="v-latency" style="color:var(--dim);margin-top:2px;"></div>
+        </div>
+      </div>
+
+      <!-- Core Microstructure KPIs -->
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label mono"><span>曲线进度 / 所处阶段</span><span id="k-phase" style="color:var(--cyan)"></span></div>
+          <div id="k-curve" class="kpi-val mono">--%</div>
+          <div class="bar-wrap"><div id="k-curve-bar" class="bar-inner" style="width:0%"></div></div>
+          <div id="k-curve-sub" class="kpi-sub mono"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label mono"><span>实时价格 / VWAP 溢价</span><span>SOL/M</span></div>
+          <div id="k-price" class="kpi-val mono">--</div>
+          <div id="k-vwap" class="kpi-sub mono"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label mono"><span>创世 S01 捆绑筹码</span><span id="k-s01-tag"></span></div>
+          <div id="k-s01" class="kpi-val mono">--</div>
+          <div id="k-s01-sub" class="kpi-sub mono"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label mono"><span>盘中大户 Cohort (≥1◎)</span><span>跨池锚点</span></div>
+          <div id="k-whale" class="kpi-val mono">--</div>
+          <div id="k-whale-sub" class="kpi-sub mono"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label mono"><span>散户分散度 & 纯度</span><span>防刷量</span></div>
+          <div id="k-disp" class="kpi-val mono">--</div>
+          <div id="k-disp-sub" class="kpi-sub mono"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label mono"><span>10秒脉冲净流入</span><span>实时动能</span></div>
+          <div id="k-pulse" class="kpi-val mono">--</div>
+          <div id="k-pulse-sub" class="kpi-sub mono"></div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <!-- 8 Filtering Gates -->
+        <div class="panel">
+          <div class="sec-title">
+            <span>🛡️ 8 道内盘过滤与反诈排雷门逐项核验</span>
+            <span id="gates-pass-cnt" class="mono" style="font-size:12px;color:var(--mint)"></span>
+          </div>
+          <div id="gates-list" class="gate-list"></div>
+        </div>
+
+        <!-- 4 Actionable Structure Scorecards -->
+        <div class="panel">
+          <div class="sec-title">
+            <span>🎯 4 大实战结构 & 外盘顺移打分卡 (47,107 币校准)</span>
+            <span class="mono" style="font-size:11px;color:var(--dim)">逐条条件对标</span>
+          </div>
+          <div id="scorecards-grid" class="score-grid"></div>
+        </div>
+      </div>
+
+      <!-- Top 10 On-Chain Holders -->
+      <div class="panel">
+        <div class="sec-title">
+          <span>🔬 链上真实前 10 大非池子持仓账户 (getTokenLargestAccounts 照妖镜)</span>
+          <span id="top10-sum" class="mono" style="font-size:12px;color:var(--cyan)"></span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="mono">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Token ATA 账户</th>
+                <th>关联买家钱包 (若内盘观测到)</th>
+                <th>持仓数量 (UI)</th>
+                <th>占 10亿总量</th>
+                <th>归因定性</th>
+              </tr>
+            </thead>
+            <tbody id="holders-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function shortAddr(a) {
+      if (!a || a.length < 14) return a || '-';
+      return a.slice(0, 6) + '…' + a.slice(-4);
+    }
+
+    async function loadRecentCandidates() {
+      try {
+        const r = await fetch('/api/inspect-recent');
+        if (!r.ok) return;
+        const d = await r.json();
+        const box = document.getElementById('recent-chips');
+        const items = [
+          ...(d.signals || []).slice(0, 4).map(x => ({...x, cls: 'chip chip-sig'})),
+          ...(d.active_pools || []).slice(0, 4).map(x => ({...x, cls: 'chip'})),
+          ...(d.blocks || []).slice(0, 3).map(x => ({...x, cls: 'chip chip-blk'})),
+        ];
+        const seen = new Set();
+        const uniq = items.filter(x => x.mint && !seen.has(x.mint) && seen.add(x.mint));
+        if (!uniq.length) {
+          box.innerHTML = '<span style="font-size:11px;color:var(--dim);">实时流暂无缓存池，可直接粘贴任意链上 Pump.fun CA 评测</span>';
+          return;
+        }
+        box.innerHTML = '<span style="font-size:11px;color:var(--dim);">实时流一键抽检：</span>' + uniq.map(x =>
+          `<button type="button" class="${x.cls}" onclick="inspectCA('${esc(x.mint)}')">${esc(x.symbol || shortAddr(x.mint))} · ${esc(x.tag)}</button>`
+        ).join('');
+      } catch (_) {}
+    }
+
+    function handleInspect(ev) {
+      ev.preventDefault();
+      const ca = document.getElementById('ca-input').value.trim();
+      if (ca) inspectCA(ca);
+    }
+
+    async function inspectCA(mint) {
+      document.getElementById('ca-input').value = mint;
+      const errBox = document.getElementById('err-box');
+      const loading = document.getElementById('loading-box');
+      const root = document.getElementById('report-root');
+      errBox.classList.add('hidden');
+      loading.classList.remove('hidden');
+      root.classList.add('hidden');
+      history.replaceState(null, '', '/inspect?ca=' + encodeURIComponent(mint));
+
+      try {
+        const resp = await fetch('/api/inspect/' + encodeURIComponent(mint));
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || data.error || ('HTTP ' + resp.status));
+        }
+        renderReport(data);
+        root.classList.remove('hidden');
+      } catch (err) {
+        errBox.textContent = '评测失败：' + (err.message || String(err));
+        errBox.classList.remove('hidden');
+      } finally {
+        loading.classList.add('hidden');
+      }
+    }
+
+    function renderReport(d) {
+      const v = d.verdict || {};
+      const ov = d.overview || {};
+      const m = d.metrics || {};
+
+      const banner = document.getElementById('verdict-banner');
+      banner.className = 'verdict-box verdict-' + (v.status || 'CLEAN_WATCH');
+      document.getElementById('v-headline').textContent = v.headline || '';
+      const symLabel = ov.token_symbol ? `${ov.token_symbol} (${ov.token_name || ''}) · ` : '';
+      const quoteTag = ov.is_sol_quote === false ? ` · 非SOL计价池(${shortAddr(ov.quote_mint)})` : '';
+      document.getElementById('v-sub').textContent = `${symLabel}CA: ${d.mint} · Dev: ${shortAddr(ov.dev_wallet)} · 有效成交 ${ov.valid_swap_count} 笔 · 税率 ${ov.fee_bps_total} bps${quoteTag}`;
+      const rm = d.replay_meta || {};
+      const capPlus = rm.sig_history_capped ? '+' : '';
+      const sampleStr = rm.fetched_txs ? ` (分层抽样 ${rm.fetched_txs}/${rm.sampled_txs || rm.fetched_txs} 笔 · 曲线共 ${rm.total_curve_sigs}${capPlus} 笔)` : '';
+      document.getElementById('v-source').textContent = `数据源: ${d.data_source}${sampleStr}`;
+      document.getElementById('v-latency').textContent = `耗时 ${d.latency_ms} ms`;
+
+      document.getElementById('k-phase').textContent = ov.is_graduated ? '🚀 外盘 PumpSwap' : '⚡ 内盘曲线';
+      document.getElementById('k-curve').textContent = `${Number(ov.curve_pct || 0).toFixed(2)}%`;
+      document.getElementById('k-curve-bar').style.width = `${Math.min(100, Math.max(2, ov.curve_pct || 0))}%`;
+      document.getElementById('k-curve-sub').textContent = `峰值 ${Number(ov.peak_curve_pct || 0).toFixed(1)}% · 开盘 ${ov.elapsed_sec}s · 距前高 ${ov.sec_since_peak}s`;
+
+      const activePrice = ov.is_graduated && ov.outer_price_sol_per_m > 0 ? ov.outer_price_sol_per_m : ov.inner_price_sol_per_m;
+      document.getElementById('k-price').textContent = Number(activePrice || 0).toFixed(5);
+      const rawQuoteNote = (ov.is_sol_quote === false && ov.outer_quote_price_per_m > 0) ? ` · 原池 ${Number(ov.outer_quote_price_per_m).toFixed(5)}` : '';
+      document.getElementById('k-vwap').textContent = `VWAP ${Number(ov.live_vwap_sol_per_m || 0).toFixed(5)} (${Number(ov.vwap_ratio || 1).toFixed(2)}x)` + (ov.outer_price_sol_per_m > 0 ? ` · 外盘 ${Number(ov.outer_price_sol_per_m).toFixed(5)}` : '') + rawQuoteNote;
+
+      document.getElementById('k-s01-tag').textContent = m.s01_offload_ratio_pct >= 85 ? '已洗净' : '持仓中';
+      document.getElementById('k-s01').textContent = `残余 ${m.s01_unexited_pct}%`;
+      document.getElementById('k-s01-sub').textContent = `初始 ${m.s01_supply_pct}% (${m.s01_wallets} 钱包) · 已卸载 ${m.s01_offload_ratio_pct}%`;
+
+      document.getElementById('k-whale').textContent = `${m.whale_count} 人 (${m.whale_supply_pct}%)`;
+      document.getElementById('k-whale-sub').textContent = `大户减仓率 ${m.whale_offload_ratio_pct}% · 跨池锚定 ${m.anchor_cohort_wallets} 钱包`;
+
+      document.getElementById('k-disp').textContent = `${Number(m.buyer_dispersion || 0).toFixed(2)} / ${m.live_purity_score}`;
+      document.getElementById('k-disp-sub').textContent = `有机买家 ${m.organic_buyers} 人 · 底部换手 ${m.early_float_turnover_pct}%`;
+
+      const netSign = m.net10s_sol >= 0 ? '+' : '';
+      document.getElementById('k-pulse').textContent = `${netSign}${Number(m.net10s_sol || 0).toFixed(2)} ◎`;
+      document.getElementById('k-pulse-sub').textContent = `10s 独立买家 ${m.u10s_buyers} 人 · 买卖比 ${m.buy_sell_ratio_10s}x`;
+
+      const gates = d.gates_checklist || [];
+      const passCnt = gates.filter(g => g.passed).length;
+      document.getElementById('gates-pass-cnt').textContent = `${passCnt} / ${gates.length} 通过`;
+      document.getElementById('gates-list').innerHTML = gates.map(g => `
+        <div class="gate-row ${g.passed ? 'gate-pass' : 'gate-fail'}">
+          <div class="mono" style="font-size:11px;font-weight:800;color:${g.passed ? 'var(--mint)' : '#fda4af'}">${esc(g.code.split('_')[0])}</div>
+          <div>
+            <div style="font-size:13px;font-weight:700;">${esc(g.name)}</div>
+            <div class="mono" style="font-size:11px;color:#94a3b8;margin-top:2px;">当前: <span style="color:#e2e8f0">${esc(g.current)}</span> · 要求: ${esc(g.threshold)}</div>
+          </div>
+          <span class="mono ${g.passed ? 'pill-pass' : 'pill-fail'}">${g.passed ? 'PASS' : 'BLOCK'}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('scorecards-grid').innerHTML = (d.scorecards || []).map(sc => `
+        <div class="score-card ${sc.matched ? 'matched' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <span style="font-size:12px;font-weight:800;color:${sc.matched ? 'var(--mint)' : '#e2e8f0'}">${esc(sc.title)}</span>
+            <span class="mono ${sc.matched ? 'pill-pass' : ''}" style="font-size:11px;color:${sc.matched ? '' : 'var(--dim)'}">${esc(sc.score)}</span>
+          </div>
+          ${(sc.items || []).map(it => `
+            <div class="sc-item mono">
+              <span style="color:${it.ok ? '#a7f3d0' : '#94a3b8'}">${it.ok ? '✓' : '✗'} ${esc(it.label)}</span>
+              <span style="color:${it.ok ? '#fff' : '#fda4af'}">${esc(it.val)} <span style="color:#64748b">(${esc(it.req)})</span></span>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+
+      const holders = d.top_holders || [];
+      document.getElementById('top10-sum').textContent = `非池子 Top10 合计: ${m.top10_onchain_pct}%`;
+      document.getElementById('holders-tbody').innerHTML = holders.length ? holders.map(h => {
+        const isBad = h.tag === 'STEALTH_UNOBSERVED';
+        return `
+          <tr>
+            <td>#${h.rank}</td>
+            <td>${esc(shortAddr(h.token_account))}</td>
+            <td>${h.owner_wallet ? esc(shortAddr(h.owner_wallet)) : '<span style="color:#64748b">未在内盘观测买单</span>'}</td>
+            <td>${Number(h.tokens_ui).toLocaleString()}</td>
+            <td style="font-weight:800;color:${isBad ? '#fda4af' : '#e2e8f0'}">${h.supply_pct}%</td>
+            <td><span class="${isBad ? 'pill-fail' : 'pill-pass'}">${isBad ? '⚠️ 疑似隐身暗仓' : (h.tag === 'OBSERVED_BUYER' ? '内盘真实买家' : '外盘/早期持仓')}</span></td>
+          </tr>
+        `;
+      }).join('') : '<tr><td colspan="6" style="color:var(--dim);text-align:center;padding:16px;">暂无链上持仓快照（离线回放模式或代币账户已清空）</td></tr>';
+    }
+
+    loadRecentCandidates();
+    const initCA = new URLSearchParams(location.search).get('ca');
+    if (initCA) inspectCA(initCA.trim());
+  </script>
+</body>
+</html>

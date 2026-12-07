@@ -126,6 +126,13 @@ class PumpAegisEngine:
             return []
 
         self.processed_events += 1
+        if (
+            self.self_wallet
+            and ev.trader_wallet == self.self_wallet
+            and ev.kind in (EventKind.BUY, EventKind.SELL)
+            and hasattr(self.trader, "on_self_trade_event")
+        ):
+            self.trader.on_self_trade_event(ev)
         state = self.active_pools.get(ev.mint)
         if state is None:
             state = TokenLiveState(ev.mint, self.cfg, self.reputation, self_wallet=self.self_wallet)

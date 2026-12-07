@@ -197,14 +197,68 @@ class MultiRpcClient:
             raise
         return int(res["value"]["amount"])
 
+    async def get_token_accounts_by_owner(
+        self,
+        owner: str,
+        program_id: str,
+        commitment: str = "confirmed",
+    ) -> List[Tuple[str, int]]:
+        """Return list of `(mint, raw_amount)` for non-zero token accounts owned by `owner` under `program_id`."""
+        res = await self.call(
+            "getTokenAccountsByOwner",
+            [owner, {"programId": program_id}, {"encoding": "jsonParsed", "commitment": commitment}],
+        )
+        out: List[Tuple[str, int]] = []
+        for item in (res or {}).get("value") or []:
+            try:
+                info = (((item.get("account") or {}).get("data") or {}).get("parsed") or {}).get("info") or {}
+                mint = str(info.get("mint") or "")
+                amt = int(((info.get("tokenAmount") or {}).get("amount")) or 0)
+                if mint and amt > 0:
+                    out.append((mint, amt))
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+
+    async def get_token_largest_accounts(
+        self,
+        mint: str,
+        commitment: str = "confirmed",
+    ) -> List[Tuple[str, int]]:
+        """Return up to 20 largest token accounts `(ata_pubkey, raw_amount)` for `mint` (free standard RPC)."""
+        res = await self.call("getTokenLargestAccounts", [mint, {"commitment": commitment}])
+        out: List[Tuple[str, int]] = []
+        for item in (res or {}).get("value") or []:
+            try:
+                addr = str(item.get("address") or "")
+                amt = int(item.get("amount") or 0)
+                if addr and amt > 0:
+                    out.append((addr, amt))
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+
     async def get_signature_statuses(self, sigs: Sequence[str]) -> List[Optional[Dict[str, Any]]]:
         res = await self.call("getSignatureStatuses", [list(sigs), {"searchTransactionHistory": False}])
         return list(res["value"])
 
+    async def get_signatures_for_address(
+        self,
+        address: str,
+        limit: int = 80,
+        before: Optional[str] = None,
+        commitment: str = "confirmed",
+    ) -> List[Dict[str, Any]]:
+        opts: Dict[str, Any] = {"limit": max(1, min(1000, int(limit))), "commitment": commitment}
+        if before:
+            opts["before"] = before
+        res = await self.call("getSignaturesForAddress", [address, opts])
+        return list(res or [])
+
     async def get_transaction(self, sig: str, commitment: str = "confirmed") -> Optional[Dict[str, Any]]:
         return await self.call(
             "getTransaction",
-            [sig, {"encoding": "json", "commitment": commitment, "maxSupportedTransactionVersion": 0}],
+            [sig, {"encoding": "json", "commitment": commitment, "maxSupportedTransactionVersion": 1}],
         )
 
     async def simulate_transaction(self, tx_b64: str) -> Dict[str, Any]:
