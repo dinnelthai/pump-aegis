@@ -759,7 +759,8 @@ static PyObject *engine_step_impl(EngineRunnerObj *runner, ChainEventObj *ev, Py
     RawTickFlags fl = apply_event_c(st, ev, cc);
     if (fl.mig) { PyObject *r = PyObject_CallMethod(trader, "update_graduation_flag", "OO", st->mint, Py_True); Py_XDECREF(r); }
     PyObject *apos = PyTuple_GET_ITEM(ctx, 7), *pbuys = PyTuple_GET_ITEM(ctx, 8), *msigs = PyTuple_GET_ITEM(ctx, 9);
-    if ((PyDict_GET_SIZE(apos) > 0 && PyDict_Contains(apos, st->mint) > 0) || (PyDict_GET_SIZE(pbuys) > 0 && PyDict_Contains(pbuys, st->mint) > 0) || (PyDict_GET_SIZE(msigs) > 0 && PyDict_Contains(msigs, st->mint) > 0)) {
+    PyObject *pexit = PyTuple_GET_SIZE(ctx) > 16 ? PyTuple_GET_ITEM(ctx, 16) : NULL;
+    if ((PyDict_GET_SIZE(apos) > 0 && PyDict_Contains(apos, st->mint) > 0) || (PyDict_GET_SIZE(pbuys) > 0 && PyDict_Contains(pbuys, st->mint) > 0) || (PyDict_GET_SIZE(msigs) > 0 && PyDict_Contains(msigs, st->mint) > 0) || (pexit && PyDict_Check(pexit) && PyDict_GET_SIZE(pexit) > 0 && PyDict_Contains(pexit, st->mint) > 0)) {
         TickResObj *tr = PyObject_New(TickResObj, &TickResType); if (!tr) return NULL;
         tr->is_valid_inner_swap = fl.valid_inner; tr->is_outer_pool_swap = fl.outer_swap;
         tr->migration_just_triggered = fl.mig; tr->insider_sell_just_fired = fl.ins_sell; tr->zero_buy_dump_just_fired = fl.zb_dump;

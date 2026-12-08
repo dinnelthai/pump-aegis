@@ -29,7 +29,7 @@ class ExitStateMachine:
 
     def confirm_buy_fill(self, pos: PositionRecord, fill_slot: int, fill_ts: int, fill_price_sol_per_m: float) -> None:
         pos.state, pos.fill_slot, pos.fill_ts = PositionLifecycleState.HOLDING_INNER, fill_slot, fill_ts
-        pos.fill_price_sol_per_m = pos.peak_price_sol_per_m = fill_price_sol_per_m
+        pos.fill_price_sol_per_m = pos.peak_price_sol_per_m = pos.trough_price_sol_per_m = fill_price_sol_per_m
         pos.remaining_fraction = 1.0
 
     def _eval_outer_moonbag(self, pos: PositionRecord, state: TokenLiveState, slot: int, ts: int) -> Optional[ExitInstruction]:
@@ -39,6 +39,7 @@ class ExitStateMachine:
         if pos.outer_open_price <= 0:
             pos.outer_open_price = state.outer_open_price_sol_per_m or p_out
         pos.outer_peak_price = max(pos.outer_peak_price, p_out)
+        pos.trough_price_sol_per_m = p_out if pos.trough_price_sol_per_m <= 0 else min(pos.trough_price_sol_per_m, p_out)
         anchor = max(pos.fill_price_sol_per_m, pos.outer_open_price)
         hit_trail = pos.outer_peak_price >= anchor * ex.outer_tp_multiple and p_out <= pos.outer_peak_price * (1.0 - ex.outer_peak_drawdown_pct)
         hit_sl = p_out <= pos.outer_open_price * (1.0 - ex.outer_open_stop_drawdown_pct)
@@ -55,7 +56,9 @@ class ExitStateMachine:
             return self.escalate_if_stuck(pos, current_slot)
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
-            if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+            if price > 0:
+                pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+                pos.trough_price_sol_per_m = price if pos.trough_price_sol_per_m <= 0 else min(pos.trough_price_sol_per_m, price)
             if ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired):
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, price, True, "0ms insider first-sell / zero-buy dump front-run")
             if not tick_res.is_valid_inner_swap or price <= 0 or fp <= 0:
@@ -98,7 +101,9 @@ class ExitStateMachine:
             pos.anchor_offload_ratio = max(pos.anchor_offload_ratio, state.compute_cohort_offload_ratio(pos.anchor_cohort_init))
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
-            if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+            if price > 0:
+                pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+                pos.trough_price_sol_per_m = price if pos.trough_price_sol_per_m <= 0 else min(pos.trough_price_sol_per_m, price)
             ref_p, spl_r = max(1e-9, price or fp), ((getattr(state, "spl_transfer_count", 0) > 0) or getattr(state, "zero_buy_dump_seen", False))
             if (ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired)) or spl_r:
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, ref_p, True, "0ms stealth SPL / insider dump abort")

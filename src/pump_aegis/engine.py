@@ -82,7 +82,7 @@ class PumpAegisEngine:
     def _build_ctx(self) -> tuple:
         gt, sg, tr, b = self.gate_telemetry, self.scope_guard, self.trader, self.gate_telemetry.blocked_by_gate
         tsets = (gt.evaluated_mints, b[LethalGateCode.L1_FACTORY_DEV], b[LethalGateCode.L1B_BURNER_BRIDGE], b[LethalGateCode.L2_STEALTH_SPL], b[LethalGateCode.L3_RUGGER_CABAL], b[LethalGateCode.L4_MID_BLEED], b[LethalGateCode.L5_FAKE_WASH], gt.unmasked_fresh_burner_devs, gt.mm_whitelist_mints)
-        return (self.cfg, (sg._rejected_set, sg._verified_set, sg._minted_supply_by_mint, sg), self.active_pools, TokenLiveState, self.reputation, self.self_wallet, tr, getattr(tr, "active_positions", {}), getattr(tr, "_pending_buys", {}), getattr(tr, "_missed_signals", {}), tsets, self.circuit_breaker, bool(self.require_observed_create), self._evicted_mints, self._on_slow_event, _EMPTY_CARDS)
+        return (self.cfg, (sg._rejected_set, sg._verified_set, sg._minted_supply_by_mint, sg), self.active_pools, TokenLiveState, self.reputation, self.self_wallet, tr, getattr(tr, "active_positions", {}), getattr(tr, "_pending_buys", {}), getattr(tr, "_missed_signals", {}), tsets, self.circuit_breaker, bool(self.require_observed_create), self._evicted_mints, self._on_slow_event, _EMPTY_CARDS, getattr(tr, "_post_exit_signals", {}))
 
     @property
     def processed_events(self) -> int: return int(self._runner.processed_events)
@@ -166,11 +166,60 @@ class PumpAegisEngine:
         rep = self.reputation
         _accel.record_wallet_batch(rep._rolling_wallet_tokens, rep._rolling_events, traders, mint, int(ts), rep.rolling_window_sec, rep.max_rolling_events)
 
+    def _maybe_log_near_miss_pool(self, st: TokenLiveState) -> None:
+        if self.audit is None or (st.peak_curve_pct < 60.0 and not st.is_graduated):
+            return
+        trig = set(st.triggered_structures)
+        if st.entry_triggered or ({"S1", "S2", "S3"} & trig) or self.evaluator.has_bot_entered(st.mint) or st.mint in getattr(self.trader, "_closed_grad_flags", {}) or st.mint in getattr(self.trader, "active_positions", {}):
+            return
+        if (self.require_observed_create and not st.has_genesis_mint) or (self.block_entries_after_gap and st.data_gap):
+            return
+        min_disp = min(self.cfg.s1.min_buyer_dispersion, self.cfg.s2.min_buyer_dispersion, self.cfg.s3.min_buyer_dispersion)
+        verdict = evaluate_lethal_gates(st, self.cfg, min_disp, None)
+        if not verdict.passed and verdict.blocked_by not in (LethalGateCode.NONE, LethalGateCode.L5_FAKE_WASH):
+            return
+        hints: List[str] = []
+        if not verdict.passed and verdict.blocked_by == LethalGateCode.L5_FAKE_WASH:
+            hints.append("L5_DISPERSION_LOW")
+        org_cnt = len(st.organic_buyers_seen)
+        if org_cnt < self.cfg.s2.min_organic_buyers:
+            hints.append(f"LOW_ORGANIC_BUYERS:{org_cnt}<{self.cfg.s2.min_organic_buyers}")
+        s01_unex = round(float(st.s01_unexited_pct), 2)
+        if s01_unex > self.cfg.s2.max_s01_unexited_pct:
+            hints.append(f"HIGH_S01_UNEXITED:{s01_unex}%>{self.cfg.s2.max_s01_unexited_pct}%")
+        if st.valid_swap_count < min(self.cfg.s1.min_valid_swaps, self.cfg.s2.min_valid_swaps):
+            hints.append(f"LOW_VALID_SWAPS:{st.valid_swap_count}")
+        disp = round(float(st.buyer_dispersion), 3)
+        if disp < self.cfg.s2.min_buyer_dispersion and "L5_DISPERSION_LOW" not in hints:
+            hints.append(f"LOW_S2_DISPERSION:{disp}<{self.cfg.s2.min_buyer_dispersion}")
+        if not hints:
+            hints.append("BURST_10S_OR_VWAP_ALIGNMENT_MISSED")
+        self.audit.record_decision(
+            "NEAR_MISS_POOL",
+            mint=st.mint,
+            symbol=st.token_symbol,
+            name=st.token_name,
+            has_genesis_mint=bool(st.has_genesis_mint),
+            is_graduated=bool(st.is_graduated),
+            peak_curve_pct=round(float(st.peak_curve_pct), 2),
+            final_curve_pct=round(float(st.curve_pct), 2),
+            valid_swaps=int(st.valid_swap_count),
+            organic_buyers=org_cnt,
+            buyer_dispersion=disp,
+            s01_supply_pct=round(float(st.s01_supply_pct), 2),
+            s01_offload_ratio=round(float(st.s01_offload_ratio), 3),
+            s01_unexited_pct=s01_unex,
+            purity=round(float(st.live_purity_score), 2),
+            triggered_watch=sorted(trig),
+            missing_hints=hints,
+        )
+
     def _evict_dormant_summaries(self, now_ts: int) -> List[CompletedPoolSummary]:
         ttl, summaries = self.cfg.runtime.pool_dormant_archive_sec, []
         for mint in [m for m, st in self.active_pools.items() if st.last_event_ts > 0 and (now_ts - st.last_event_ts) >= ttl]:
             st = self.active_pools.pop(mint)
             if (closed := self.shadow_trader.force_settle_dormant_pool(st)) is not None: self.signal_hub.record_position_sync(closed)
+            self._maybe_log_near_miss_pool(st)
             if mint not in self.shadow_trader.active_positions: _lru_touch(self._evicted_mints, mint, self._MAX_EVICTED_MINTS)
             summaries.append(st.to_completed_summary())
         return summaries
@@ -243,6 +292,7 @@ class PumpAegisEngine:
             st = self.active_pools.pop(mint)
             if st.is_graduated: self.shadow_trader.update_graduation_flag(mint, True)
             if (closed := self.shadow_trader.force_settle_dormant_pool(st)) is not None: self.signal_hub.record_position_sync(closed)
+            self._maybe_log_near_miss_pool(st)
             self._consume_summaries((st.to_completed_summary(),), run_graph_updates)
 
     def replay_events(self, events: Iterable[ChainEvent], run_graph_updates: bool = False) -> Dict[str, Any]:
@@ -261,6 +311,7 @@ class PumpAegisEngine:
                 st.is_graduated = st.is_graduated or is_grad
                 self.shadow_trader.update_graduation_flag(tid, st.is_graduated)
                 self.shadow_trader.force_settle_dormant_pool(st)
+                if self.audit is not None: self._maybe_log_near_miss_pool(st)
                 if run_graph_updates: self.graph_updater.ingest_completed_pool(st.to_completed_summary())
                 else: self._record_traders_fast(st._all_traders, st.mint, st.last_event_ts)
         return self.telemetry_snapshot()

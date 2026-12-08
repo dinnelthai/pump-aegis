@@ -20,6 +20,8 @@ class TraderMixin:
     _closed_grad_flags: Dict[str, bool]
     _missed_signals: "OrderedDict[str, Dict[str, Any]]"
     _missed_outcomes: Deque[Dict[str, Any]]
+    _post_exit_signals: "OrderedDict[str, Dict[str, Any]]"
+    _post_exit_outcomes: Deque[Dict[str, Any]]
     _pending_emergency_notes: Dict[str, str]
     exit_machine: Any
     audit: Optional[Any]
@@ -27,7 +29,22 @@ class TraderMixin:
 
     def _init_trader_common(self) -> None:
         self._missed_signals, self._missed_outcomes = OrderedDict(), deque(maxlen=500)
+        self._post_exit_signals, self._post_exit_outcomes = OrderedDict(), deque(maxlen=500)
         self._closed_grad_flags, self._pending_emergency_notes, self._scope_guard = {}, {}, None
+
+    @staticmethod
+    def _position_excursion_fields(pos: PositionRecord) -> Dict[str, float]:
+        fp = float(pos.fill_price_sol_per_m)
+        tp_low = float(pos.trough_price_sol_per_m) if pos.trough_price_sol_per_m > 0 else fp
+        eff_peak = max(float(pos.peak_price_sol_per_m), float(pos.outer_peak_price))
+        mae_pct = round(min(0.0, ((tp_low / fp) - 1.0) * 100.0), 2) if (fp > 0 and tp_low > 0) else 0.0
+        peak_gain_pct = round(max(0.0, ((eff_peak / fp) - 1.0) * 100.0), 2) if (fp > 0 and eff_peak > 0) else 0.0
+        return {
+            "trough_price": tp_low,
+            "mae_pct": mae_pct,
+            "peak_gain_pct": peak_gain_pct,
+            "fee_tip_sol": round(float(pos.fee_tip_sol), 6),
+        }
 
     def bind_scope_guard(self, guard: Any) -> None:
         self._scope_guard = guard
@@ -86,12 +103,97 @@ class TraderMixin:
         if self.audit is not None:
             self.audit.record_decision("MISSED_SIGNAL_OUTCOME", **out)
 
+    def _track_post_exit(self, pos: PositionRecord, exit_ts: int = 0) -> None:
+        ep, fp = float(pos.exit_price_sol_per_m), float(pos.fill_price_sol_per_m)
+        if ep <= 0 or pos.mint in self.active_positions:
+            return
+        start_ts = int(exit_ts or pos.exit_ts or time.time())
+        self._post_exit_signals[pos.mint] = {
+            "mint": pos.mint,
+            "symbol": pos.token_symbol,
+            "structure": pos.structure,
+            "branch": pos.branch,
+            "exit_reason": pos.exit_reason or pos.state.value,
+            "exit_note": pos.exit_note,
+            "fill_price": fp,
+            "exit_price": ep,
+            "realized_pnl_pct": round(float(pos.realized_pnl_pct), 3),
+            "peak_price": ep,
+            "trough_price": ep,
+            "last_price": ep,
+            "created_ts": start_ts,
+        }
+        self._post_exit_signals.move_to_end(pos.mint)
+        while len(self._post_exit_signals) > 300:
+            self._post_exit_signals.popitem(last=False)
+
+    def _update_post_exit_tick(self, state: TokenLiveState, now_ts: int) -> None:
+        if (rec := self._post_exit_signals.get(state.mint)) is None:
+            return
+        if (p := (state.outer_last_price_sol_per_m if state.is_outer_pool else state.last_price_sol_per_m)) > 0:
+            rec["last_price"] = p
+            rec["peak_price"] = max(rec["peak_price"], p)
+            rec["trough_price"] = min(rec["trough_price"], p)
+        if now_ts > 0 and rec["created_ts"] > 0 and (now_ts - rec["created_ts"]) >= 60:
+            self._finalize_post_exit(state.mint)
+
+    def _finalize_post_exit(self, mint: str) -> None:
+        if (rec := self._post_exit_signals.pop(mint, None)) is None:
+            return
+        ep, fp = rec["exit_price"], rec["fill_price"]
+        post_peak = round(((rec["peak_price"] / ep) - 1.0) * 100.0, 2) if ep > 0 else 0.0
+        post_trough = round(((rec["trough_price"] / ep) - 1.0) * 100.0, 2) if ep > 0 else 0.0
+        post_end = round(((rec["last_price"] / ep) - 1.0) * 100.0, 2) if ep > 0 else 0.0
+        regret = round(max(0.0, ((rec["peak_price"] - ep) / fp) * 100.0), 2) if fp > 0 else 0.0
+        out = {
+            "mint": mint,
+            "symbol": rec["symbol"],
+            "structure": rec["structure"],
+            "branch": rec["branch"],
+            "exit_reason": rec["exit_reason"],
+            "exit_note": rec["exit_note"],
+            "realized_pnl_pct": rec["realized_pnl_pct"],
+            "post_exit_peak_60s_pct": post_peak,
+            "post_exit_trough_60s_pct": post_trough,
+            "post_exit_end_60s_pct": post_end,
+            "shakeout_regret_pct": regret,
+        }
+        self._post_exit_outcomes.append(out)
+        if self.audit is not None:
+            self.audit.record_decision("POST_EXIT_OUTCOME", **out)
+
+    def post_exit_summary(self) -> Dict[str, Any]:
+        done, n_p = list(self._post_exit_outcomes), len(self._post_exit_outcomes)
+        peaks = [float(x["post_exit_peak_60s_pct"]) for x in done]
+        ends = [float(x["post_exit_end_60s_pct"]) for x in done]
+        regrets = [float(x["shakeout_regret_pct"]) for x in done]
+        shakeouts = sum(
+            1
+            for x in done
+            if float(x["realized_pnl_pct"]) <= 5.0
+            and float(x["post_exit_peak_60s_pct"]) >= 25.0
+            and str(x["exit_reason"]).startswith(("EXIT_ALL_SL", "EXIT_ALL_TRAIL", "EXIT_ALL_TIMESTOP"))
+        )
+        return {
+            "tracking_post_exit": len(self._post_exit_signals),
+            "completed_post_exit": n_p,
+            "mean_post_exit_peak_60s_pct": round(sum(peaks) / n_p, 2) if n_p else 0.0,
+            "mean_post_exit_end_60s_pct": round(sum(ends) / n_p, 2) if n_p else 0.0,
+            "mean_shakeout_regret_pct": round(sum(regrets) / n_p, 2) if n_p else 0.0,
+            "sl_ratchet_shakeout_count": shakeouts,
+        }
+
     def _sweep_missed_signals(self, pools: Optional[Dict[str, TokenLiveState]], fallback: Optional[Dict[str, TokenLiveState]], now: int) -> None:
         for m, rec in list(self._missed_signals.items()):
             if (st := (pools or {}).get(m) or (fallback or {}).get(m)) is not None:
                 self._update_missed_signal_tick(st, now)
             elif now - rec["created_ts"] >= 60:
                 self._finalize_missed_signal(m)
+        for m, rec in list(self._post_exit_signals.items()):
+            if (st := (pools or {}).get(m) or (fallback or {}).get(m)) is not None:
+                self._update_post_exit_tick(st, max(now, int(st.last_event_ts or 0)))
+            elif now - rec["created_ts"] >= 60:
+                self._finalize_post_exit(m)
 
     def adverse_selection_summary(self) -> Dict[str, Any]:
         done, n_m = list(self._missed_outcomes), len(self._missed_outcomes)

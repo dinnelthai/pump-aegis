@@ -121,7 +121,7 @@ class MultiRpcClient:
         return [AccountData(it["pubkey"], str(it["account"]["owner"]), int(it["account"]["lamports"]), base64.b64decode(it["account"]["data"][0] if isinstance(it["account"]["data"], list) else it["account"]["data"])) for it in (res or [])]
 
 class BlockhashCache:
-    def __init__(self, rpc: MultiRpcClient, refresh_sec: float = 1.5, max_age_sec: float = 20.0) -> None:
+    def __init__(self, rpc: MultiRpcClient, refresh_sec: float = 4.0, max_age_sec: float = 20.0) -> None:
         self.rpc, self.refresh_sec, self.max_age_sec = rpc, refresh_sec, max_age_sec
         self._value, self._fetched_at, self._stop = None, 0.0, False
     async def get(self) -> Tuple[str, int]:
