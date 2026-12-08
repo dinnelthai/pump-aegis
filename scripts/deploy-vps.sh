@@ -35,7 +35,7 @@ ssh ${SSH_OPTS} "${VPS_HOST}" "
   cd ${REMOTE_DIR}
   if [ -x .venv/bin/python ]; then
     uv pip install --python .venv/bin/python -e .
-    .venv/bin/python -c "import pump_aegis._accel_loader"
+    .venv/bin/python -c 'import pump_aegis._accel_loader'
   fi
   cp scripts/pump-aegis.service /etc/systemd/system/pump-aegis.service
   systemctl daemon-reload
