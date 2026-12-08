@@ -1,20 +1,8 @@
 {
-  "schema_version": "2.1.0",
-  "description": "Case-sensitive Vanity MEV Sandwich Bot Prefixes, System Burn/Fee Addresses, Official Migration Authorities, and Terminal Preset Gas Filters",
-  "vanity_mev_prefixes": [
-    "sssss",
-    "nnn",
-    "cash",
-    "BLACK",
-    "Brrrr",
-    "6666",
-    "8888",
-    "9999",
-    "haqq"
-  ],
-  "optional_extended_mev_prefixes": [
-    "osiRis"
-  ],
+  "schema_version": "2.3.0",
+  "description": "System Burn/Fee Addresses, Official Migration Authorities, and Terminal Preset Gas Filters (MEV detection generalized to <=2-slot behavioral round-trip in C99 kernel; optional vanity_mev_prefixes kept empty by default to avoid false-positive prefix collisions)",
+  "vanity_mev_prefixes": [],
+  "optional_extended_mev_prefixes": [],
   "known_migration_authorities": [
     "9C4nRvhhVquCKATjDCx5FKvNS9PNgNqgyWy9AcoDjYv5",
     "39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg"

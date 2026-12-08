@@ -192,11 +192,11 @@ pre_buy_ledger_tol_pct = 0.5
 pre_buy_max_top10_pct = 45.0
 pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
-# Execution alpha guards aligned with strategy_v2_1.toml (single source of truth):
+# Execution alpha guards aligned with strategy_v2_1.toml (single source of truth, 0.0-100.0 = zero double-clipping):
 max_negative_buy_slippage_pct = 0.0
 max_entry_chase_pct = 0.10
-live_s1_s2_curve_min_pct = 34.0
-live_s1_s2_curve_max_pct = 78.0
+live_s1_s2_curve_min_pct = 0.0
+live_s1_s2_curve_max_pct = 100.0
 # Native 47k-token validated four-tier ExitStateMachine.evaluate_tick (cohort overlay disabled by default):
 allowed_branches = ["S1_B_CLEAN_WASHOUT", "S2_B_VWAP_CONSOLIDATION", "S2_VELOCITY_SURGE"]
 cohort_exit_enabled = false

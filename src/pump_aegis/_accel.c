@@ -378,12 +378,12 @@ static PyTypeObject StreamIngestorType = { PyVarObject_HEAD_INIT(NULL, 0) .tp_na
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_VECTORCALL, .tp_new = PyType_GenericNew, .tp_init = (initproc)StreamIngestor_init,
     .tp_dealloc = (destructor)StreamIngestor_dealloc, .tp_call = PyVectorcall_Call, .tp_vectorcall_offset = offsetof(StreamIngestorObj, vectorcall),
     .tp_members = StreamIngestor_members, };
-typedef struct { long long ts; PyObject *wallet; long long lamports; uint8_t kind, is_mev; } Win10Item; typedef struct { PyObject_HEAD
+typedef struct { long long ts, slot; PyObject *wallet; long long lamports; double tokens_ui; uint8_t kind, is_mev; } Win10Item; typedef struct { PyObject_HEAD
     PyObject *mint, *_cfg, *_rep, *self_wallet, *dev_wallet, *_r_seed, *_r_roll, *_r_cabal, *_r_rug, *_r_syn;
     PyObject *s01_holdings, *wallet_cum_bought_tokens, *wallet_cum_sold_tokens, *wallet_cum_buy_sol, *wallet_net_tokens, *_wallet_spl_out;
     PyObject *organic_buyers_seen, *bottom30_holdings, *seen_burner_match, *seen_mm_whitelist_syndicate, *triggered_structures;
     PyObject *_all_traders, *_bundler_bridge_candidates, *_spl_bridge_candidates, *_sync_gas_buckets;
-    PyObject *token_program, *creator, *token_name, *token_symbol, *_u10_counts;
+    PyObject *token_program, *creator, *token_name, *token_symbol, *_u10_counts, *behavioral_mev_wallets, *_genesis_cobuy_wallets;
     long long dev_prior_launches, genesis_slot, genesis_ts, last_event_slot, last_event_ts, valid_swap_count;
     long long peak_ts, prior_peak_gap_sec, _last_consol_break_ts, _last_consol_dur_sec, spl_transfer_count;
     long long organic_buy_tx_count, u10s_buyers, cur_slot, _streak_pos_slots, consec_inflow_slots, entry_count;
@@ -401,10 +401,10 @@ typedef struct { PyObject *cfg_ptr, *mig_auth_set, *ign_rcv_set, *def_gas_set, *
     double l1b_min_sol, l2_mult, l2_tok, l2_min_sol, l3_curve, l3_min_sol, s01_min_sol, s01_sell_sol, l4_min_sup, l4_min_off, l4_max_off;
     double s1_cmin, s1_cmax, s1_disp, s1_smin, s1_smax, s1_hc, s1_hcsmax, s1_a_off, s1_b_off, s1_b_unex, s1_net10, s1_bsr;
     double s2_cmin, s2_cmax, s2_zcp, s2_disp, s2_unex, s2_hc, s2_hc_unex, s2_lc, s2_lc_net, s2_net10, s2_bsr, s2_peak_r, s2b_vwap_r, s2b_net10;
-    double s3_cmin, s3_cmax, s3_disp, s3_unex, s3_pur, s3_net10, s3_peak_r, gw_cmin, gw_cmax;
-    long long l1_max, l1b_max_slot, l3_max_slot, s01_max_slot, pub_bot_min, m5_max_96h, m1_min_gas, s2b_min_gap, max_entries;
+    double s3_cmin, s3_cmax, s3_disp, s3_unex, s3_pur, s3_net10, s3_peak_r, gw_cmin, gw_cmax, mev_rt_ratio, m1_cb_curve, m1_cb_sol;
+    long long l1_max, l1b_max_slot, l3_max_slot, s01_max_slot, pub_bot_min, m5_max_96h, m1_min_gas, s2b_min_gap, max_entries, mev_rt_slots, m1_cb_slot;
     long long s1_swaps, s1_wa_min, s1_wa_max, s1_min_w, s1_consec, s1_u10, s2_swaps, s2_zsec, s2_org, s2_u10, s2b_smax, s2b_u10, s3_swaps, s3_max_el, s3_u10;
-    int reject_mayhem, s1_en, s1_vwap, s2_en, s2_vwap, s2b_en, s2b_zero_ins, s3_en, s3_vwap, gw_en; } CfgCache;
+    int reject_mayhem, s1_en, s1_vwap, s2_en, s2_vwap, s2b_en, s2b_zero_ins, s3_en, s3_vwap, gw_en, m1_cb_en; } CfgCache;
 static CfgCache g_cc = {0}; typedef struct { uint8_t sec, kind; uint16_t off; const char *attr; } CfgFieldDesc;
 #define CFD(s, k, f, a) {s, k, (uint16_t)offsetof(CfgCache, f), a}
 static const CfgFieldDesc CFG_FIELDS[] = {
@@ -413,6 +413,7 @@ static const CfgFieldDesc CFG_FIELDS[] = {
     CFD(0,0,min_p_sol,"min_price_update_sol"), CFD(0,0,min_p_tok,"min_price_update_tokens_ui"), CFD(0,0,inner_min_p,"inner_min_price_sol_per_m"),
     CFD(0,0,inner_max_p,"inner_max_price_sol_per_m"), CFD(0,0,max_swap_sol,"max_single_swap_sol"), CFD(0,0,jump_lim,"max_inner_single_tick_jump_ratio"),
     CFD(0,0,mig_min_tok,"migration_min_tokens_ui"), CFD(0,0,spl_min_tok,"spl_stealth_transfer_min_tokens_ui"), CFD(0,2,reject_mayhem,"reject_mayhem_coins"),
+    CFD(0,1,mev_rt_slots,"mev_roundtrip_max_slots"), CFD(0,0,mev_rt_ratio,"mev_roundtrip_min_sell_ratio"),
     CFD(1,1,l1_max,"l1_max_prior_launches"), CFD(1,1,l1b_max_slot,"l1b_max_slot_offset"), CFD(1,0,l1b_min_sol,"l1b_min_buy_sol"),
     CFD(1,0,l2_mult,"l2_zero_buy_overage_mult"), CFD(1,0,l2_tok,"l2_zero_buy_overage_tokens_ui"), CFD(1,0,l2_min_sol,"l2_zero_buy_min_sell_sol"),
     CFD(1,1,l3_max_slot,"l3_max_slot_offset"), CFD(1,0,l3_curve,"l3_max_early_curve_pct"), CFD(1,0,l3_min_sol,"l3_min_buy_sol"),
@@ -438,7 +439,8 @@ static const CfgFieldDesc CFG_FIELDS[] = {
     CFD(5,1,s3_max_el,"max_elapsed_sec"), CFD(5,0,s3_disp,"min_buyer_dispersion"), CFD(5,0,s3_unex,"max_s01_unexited_pct"),
     CFD(5,0,s3_pur,"min_live_purity_score"), CFD(5,1,s3_u10,"min_u10s_buyers"), CFD(5,0,s3_net10,"min_net10s_sol"),
     CFD(5,2,s3_vwap,"require_above_vwap"), CFD(5,0,s3_peak_r,"near_peak_curve_ratio"),
-    CFD(6,1,m5_max_96h,"max_public_bot_tokens_96h"), CFD(7,1,m1_min_gas,"min_gas_lamports"), };
+    CFD(6,1,m5_max_96h,"max_public_bot_tokens_96h"), CFD(7,1,m1_min_gas,"min_gas_lamports"),
+    CFD(7,2,m1_cb_en,"cobuy_enabled"), CFD(7,1,m1_cb_slot,"max_cobuy_slot_offset"), CFD(7,0,m1_cb_curve,"max_cobuy_curve_pct"), CFD(7,0,m1_cb_sol,"min_cobuy_sol"), };
 static const CfgCache *get_cfg_cache(PyObject *cfg) { if (g_cc.cfg_ptr == cfg) return &g_cc;
     const char *sn[9] = {"protocol","gates","runtime","s1","s2","s3","master5_graph","master1_graph","denylist"}; PyObject *so[9] = {0};
     for (int i = 0; i < 9; i++) { so[i] = PyObject_GetAttrString(cfg, sn[i]); if (!so[i]) { for (int j = 0; j < i; j++) Py_DECREF(so[j]); return NULL; } }
@@ -477,12 +479,40 @@ static void check_syndicate_c(TokenStateObj *st, const CfgCache *cc, PyObject *w
         if (st->seen_burner_match == Py_None) Py_SETREF(st->seen_burner_match, Py_NewRef(m));
     } else if (str_eq_lit(tag, "CONDITIONAL_WHITELIST_MM_SYNDICATE") && st->seen_mm_whitelist_syndicate == Py_None) {
         Py_SETREF(st->seen_mm_whitelist_syndicate, Py_NewRef(m)); } Py_DECREF(tag); }
-static void win10_push(TokenStateObj *st, long long ts, PyObject *wallet, long long lam, uint8_t kind, uint8_t is_mev) {
+static void scrub_behavioral_mev_c(TokenStateObj *st, PyObject *wallet) {
+    double scrubbed_bsol = 0.0, scrubbed_msol = 0.0; long long scrubbed_btxs = 0; int bought_slot0 = 0;
+    for (uint32_t wi = st->win_head; wi != st->win_tail; wi = (wi + 1) & (st->win_cap - 1)) {
+        Win10Item *it = &st->win_buf[wi];
+        if (!it->is_mev && str_eq_obj(it->wallet, wallet)) {
+            if (st->genesis_slot > 0 && it->kind == 1 && it->slot == st->genesis_slot) bought_slot0 = 1;
+            it->is_mev = 1; double isol = (double)it->lamports * 1e-9; scrubbed_msol += isol;
+            if (it->kind == 1) {
+                st->_buy10s_lam -= it->lamports; scrubbed_bsol += isol; scrubbed_btxs++;
+                if (is_nonempty_str(wallet)) {
+                    PyObject *cur = PyDict_GetItem(st->_u10_counts, wallet); long cnt = cur ? PyLong_AS_LONG(cur) : 0;
+                    if (cnt <= 1) { if (cur) { PyDict_DelItem(st->_u10_counts, wallet); st->u10s_buyers--; } }
+                    else { PyObject *nv = PyLong_FromLong(cnt - 1); PyDict_SetItem(st->_u10_counts, wallet, nv); Py_DECREF(nv); }
+                }
+            } else if (it->kind == 2) st->_sell10s_lam -= it->lamports;
+        }
+    }
+    st->cum_mev_sol += scrubbed_msol;
+    if (scrubbed_btxs > 0) {
+        st->organic_buy_tx_count = (st->organic_buy_tx_count > scrubbed_btxs) ? (st->organic_buy_tx_count - scrubbed_btxs) : 0;
+        double rem_bsol = dict_get_dbl(st->wallet_cum_buy_sol, wallet) - scrubbed_bsol;
+        if (rem_bsol <= 1e-6) {
+            if (PyDict_Contains(st->wallet_cum_buy_sol, wallet) > 0) PyDict_DelItem(st->wallet_cum_buy_sol, wallet);
+            PySet_Discard(st->organic_buyers_seen, wallet);
+        } else dict_set_dbl(st->wallet_cum_buy_sol, wallet, rem_bsol);
+    }
+    if (!bought_slot0) { PySet_Discard(st->_bundler_bridge_candidates, wallet); PySet_Discard(st->_genesis_cobuy_wallets, wallet); }
+}
+static void win10_push(TokenStateObj *st, long long ts, long long slot, PyObject *wallet, long long lam, double tok_ui, uint8_t kind, uint8_t is_mev) {
     uint32_t next = (st->win_tail + 1) & (st->win_cap - 1); if (next == st->win_head) { uint32_t ncap = st->win_cap * 2, j = 0;
         Win10Item *nb = (Win10Item *)PyMem_Malloc(sizeof(Win10Item) * ncap); if (!nb) return;
         for (uint32_t i = st->win_head; i != st->win_tail; i = (i + 1) & (st->win_cap - 1)) nb[j++] = st->win_buf[i];
         PyMem_Free(st->win_buf); st->win_buf = nb; st->win_head = 0; st->win_tail = j; st->win_cap = ncap; next = j + 1; }
-    st->win_buf[st->win_tail] = (Win10Item){ts, Py_NewRef(wallet), lam, kind, is_mev}; st->win_tail = next; if (!is_mev) { if (kind == 1) { st->_buy10s_lam += lam;
+    st->win_buf[st->win_tail] = (Win10Item){ts, slot, Py_NewRef(wallet), lam, tok_ui, kind, is_mev}; st->win_tail = next; if (!is_mev) { if (kind == 1) { st->_buy10s_lam += lam;
             if (is_nonempty_str(wallet)) { PyObject *cur = PyDict_GetItem(st->_u10_counts, wallet); long cnt = cur ? PyLong_AS_LONG(cur) : 0;
                 if (cnt == 0) st->u10s_buyers++; PyObject *nv = PyLong_FromLong(cnt + 1); PyDict_SetItem(st->_u10_counts, wallet, nv); Py_DECREF(nv); }
         } else if (kind == 2) st->_sell10s_lam += lam; } while (st->win_head != st->win_tail && (ts - st->win_buf[st->win_head].ts) > 10) {
@@ -535,7 +565,7 @@ static RawTickFlags apply_event_c(TokenStateObj *st, ChainEventObj *ev, const Cf
             } else if (ev->token_amount_ui < cc->spl_min_tok) return fl; st->spl_transfer_count++;
             if (is_nonempty_str(sender) && !str_eq_lit(sender, "0x0")) check_syndicate_c(st, cc, sender); if (is_nonempty_str(rcv) && !str_eq_lit(rcv, "0x0")) {
                 check_syndicate_c(st, cc, rcv); if ((str_eq_obj(sender, st->dev_wallet) || PyDict_Contains(st->s01_holdings, sender) > 0)
-                    && !str_eq_obj(rcv, st->dev_wallet) && !fast_is_mev(cc, rcv) && rep_96h_cnt(st, cc, rcv) <= cc->m5_max_96h)
+                    && !str_eq_obj(rcv, st->dev_wallet) && !fast_is_mev(cc, rcv) && PySet_Contains(st->behavioral_mev_wallets, rcv) == 0 && rep_96h_cnt(st, cc, rcv) <= cc->m5_max_96h)
                     PySet_Add(st->_spl_bridge_candidates, rcv); } } return fl; } if (kind != 1 && kind != 2) return fl;
     if (ev->is_outer_pool_hint) st->is_outer_pool = st->is_graduated = 1;
     PyObject *wallet = is_nonempty_str(ev->trader_wallet) ? ev->trader_wallet : (is_nonempty_str(ev->ori_sender) ? ev->ori_sender : ev->caller);
@@ -569,13 +599,28 @@ static RawTickFlags apply_event_c(TokenStateObj *st, ChainEventObj *ev, const Cf
     int has_w = is_nonempty_str(wallet); if (has_w && is_nonempty_str(st->self_wallet) && str_eq_obj(wallet, st->self_wallet)) { st->prior_peak_gap_sec = 0;
         if (st->curve_pct >= st->peak_curve_pct) { if (st->peak_ts > 0 && ev->block_time > st->peak_ts) st->prior_peak_gap_sec = ev->block_time - st->peak_ts;
             st->peak_curve_pct = st->curve_pct; st->peak_ts = ev->block_time; } return fl; }
-    int is_mev = fast_is_mev(cc, wallet) || (ev->caller != wallet && fast_is_mev(cc, ev->caller)), is_pub = has_w ? rep_is_pub_bot(st, cc, wallet) : 0;
+    int is_mev = fast_is_mev(cc, wallet) || (ev->caller != wallet && fast_is_mev(cc, ev->caller)) || (has_w && PySet_Contains(st->behavioral_mev_wallets, wallet) > 0), is_pub = has_w ? rep_is_pub_bot(st, cc, wallet) : 0;
     long long s_off = (st->genesis_slot > 0 && ev->slot > st->genesis_slot) ? (ev->slot - st->genesis_slot) : 0; if (has_w) PySet_Add(st->_all_traders, wallet);
+    if (kind == 2 && has_w && !is_mev && cc->mev_rt_slots >= 0 && !str_eq_obj(wallet, st->dev_wallet) && !str_eq_lit(wallet, "0x0")) {
+        double rt_btok = 0.0, rt_stok = 0.0;
+        for (uint32_t wi = st->win_head; wi != st->win_tail; wi = (wi + 1) & (st->win_cap - 1)) {
+            Win10Item *it = &st->win_buf[wi];
+            if (!it->is_mev && it->slot <= ev->slot && (ev->slot - it->slot) <= cc->mev_rt_slots && str_eq_obj(it->wallet, wallet)) {
+                if (it->kind == 1) rt_btok += it->tokens_ui; else if (it->kind == 2) rt_stok += it->tokens_ui;
+            }
+        }
+        if (rt_btok > 0.0 && (rt_stok + tok) >= rt_btok * cc->mev_rt_ratio) {
+            is_mev = 1; PySet_Add(st->behavioral_mev_wallets, wallet); scrub_behavioral_mev_c(st, wallet);
+        }
+    }
     long long gas = ev->gas_lamports; if (has_w && !is_mev && !is_pub && gas > cc->m1_min_gas && (gas % 5000) != 0 && !str_eq_lit(wallet, "0x0")) {
         PyObject *gi = PyLong_FromLongLong(gas); if (gi && PySet_Contains(cc->def_gas_set, gi) == 0) { PyObject *key = Py_BuildValue("(LiO)", ev->slot, kind, gi);
             if (key) { PyObject *bs = PyDict_GetItem(st->_sync_gas_buckets, key);
                 if (!bs) { bs = PySet_New(NULL); PyDict_SetItem(st->_sync_gas_buckets, key, bs); Py_DECREF(bs); } PySet_Add(bs, wallet); Py_DECREF(key); } }
         Py_XDECREF(gi); }
+    if (kind == 1 && cc->m1_cb_en && st->has_genesis_mint && has_w && !is_mev && !is_pub && !str_eq_lit(wallet, "0x0") && s_off <= cc->m1_cb_slot && st->curve_pct <= cc->m1_cb_curve && sol >= cc->m1_cb_sol) {
+        PySet_Add(st->_genesis_cobuy_wallets, wallet);
+    }
     if (kind == 1 && has_w) { dict_set_dbl(st->wallet_cum_bought_tokens, wallet, dict_get_dbl(st->wallet_cum_bought_tokens, wallet) + tok);
         dict_set_dbl(st->wallet_net_tokens, wallet, dict_get_dbl(st->wallet_net_tokens, wallet) + tok);
         if (!is_mev) dict_set_dbl(st->wallet_cum_buy_sol, wallet, dict_get_dbl(st->wallet_cum_buy_sol, wallet) + sol); } else if (kind == 2 && has_w) {
@@ -612,7 +657,7 @@ static RawTickFlags apply_event_c(TokenStateObj *st, ChainEventObj *ev, const Cf
         dict_set_dbl(st->bottom30_holdings, wallet, dict_get_dbl(st->bottom30_holdings, wallet) + tok); st->bottom30_init_tokens += tok;
     } else if (kind == 2 && has_w && PyDict_Contains(st->bottom30_holdings, wallet) > 0) { double bh = dict_get_dbl(st->bottom30_holdings, wallet);
         if (bh > 0.0) { double sb = bh < tok ? bh : tok; dict_set_dbl(st->bottom30_holdings, wallet, bh - sb); st->bottom30_sold_tokens += sb; } }
-    win10_push(st, ev->block_time, wallet, (long long)llround(sol * 1e9), (uint8_t)kind, (uint8_t)is_mev);
+    win10_push(st, ev->block_time, ev->slot, wallet, (long long)llround(sol * 1e9), tok, (uint8_t)kind, (uint8_t)is_mev);
     double wcur = st->cum_wash_sol + 2.0 * (st->cur_slot_buy_sol < st->cur_slot_sell_sol ? st->cur_slot_buy_sol : st->cur_slot_sell_sol);
     double dtot = st->cum_total_sol > 1e-6 ? st->cum_total_sol : 1e-6, dbuy = st->cum_buy_sol > 1e-6 ? st->cum_buy_sol : 1e-6;
     double wr = clamp_d(wcur / dtot, 0.0, 1.0), cs = clamp_d(st->cum_cabal_buy_sol / dbuy, 0.0, 1.0), ms = clamp_d(st->cum_mev_sol / dtot, 0.0, 1.0);
@@ -630,6 +675,7 @@ static PyObject *TokenStateBase_new(PyTypeObject *type, PyObject *args, PyObject
     s->_bundler_bridge_candidates = PySet_New(NULL); s->_spl_bridge_candidates = PySet_New(NULL); s->_sync_gas_buckets = PyDict_New();
     s->token_program = Py_NewRef(g_empty_str); s->creator = Py_NewRef(g_empty_str); s->token_name = Py_NewRef(g_empty_str); s->token_symbol = Py_NewRef(g_empty_str);
     s->live_purity_score = 100.0; s->_u10_counts = PyDict_New();
+    s->behavioral_mev_wallets = PySet_New(NULL); s->_genesis_cobuy_wallets = PySet_New(NULL);
     s->win_cap = 64; s->win_buf = (Win10Item *)PyMem_Malloc(sizeof(Win10Item) * 64); s->win_head = s->win_tail = 0; return (PyObject *)s; }
 static int TokenStateBase_init(TokenStateObj *s, PyObject *args, PyObject *kwds) { static char *kw[] = {"mint","cfg","reputation","self_wallet",NULL};
     PyObject *mint, *cfg, *rep, *sw = NULL; if (!PyArg_ParseTupleAndKeywords(args, kwds, "OOO|O", kw, &mint, &cfg, &rep, &sw)) return -1;
@@ -638,7 +684,7 @@ static int TokenStateBase_init(TokenStateObj *s, PyObject *args, PyObject *kwds)
     for (int i = 0; i < 5; i++) { Py_XSETREF(rp[i], PyObject_GetAttrString(rep, ra[i])); PyErr_Clear(); } return 0; }
 static void TokenStateBase_dealloc(TokenStateObj *s) {
     if (s->win_buf) { for (uint32_t i = s->win_head; i != s->win_tail; i = (i + 1) & (s->win_cap - 1)) Py_DECREF(s->win_buf[i].wallet); PyMem_Free(s->win_buf); }
-    PyObject **p = &s->mint; for (int i = 0; i < 30; i++) Py_XDECREF(p[i]); Py_TYPE(s)->tp_free((PyObject *)s); }
+    PyObject **p = &s->mint; for (int i = 0; i < 32; i++) Py_XDECREF(p[i]); Py_TYPE(s)->tp_free((PyObject *)s); }
 static PyObject *ts_apply_event(TokenStateObj *self, PyObject *ev_o) {
     if (!PyObject_TypeCheck(ev_o, &ChainEventType)) { PyErr_SetString(PyExc_TypeError, "expected ChainEvent"); return NULL; }
     const CfgCache *cc = get_cfg_cache(self->_cfg); if (!cc) return NULL; RawTickFlags fl = apply_event_c(self, (ChainEventObj *)ev_o, cc);
@@ -647,9 +693,11 @@ static PyObject *ts_apply_event(TokenStateObj *self, PyObject *ev_o) {
 static PyObject *ts_copy(TokenStateObj *src, PyObject *Py_UNUSED(ign)) {
     TokenStateObj *d = (TokenStateObj *)Py_TYPE(src)->tp_alloc(Py_TYPE(src), 0); if (!d) return NULL;
     memcpy((char *)d + sizeof(PyObject), (const char *)src + sizeof(PyObject), sizeof(TokenStateObj) - sizeof(PyObject));
-    PyObject **sp = &src->mint, **dp = &d->mint; for (int i = 0; i < 30; i++) { if (!sp[i]) dp[i] = NULL;
-        else if (i >= 10 && i != 16 && i != 18 && i != 19 && !(i >= 20 && i <= 23) && !(i >= 25 && i <= 28)) dp[i] = PyDict_Copy(sp[i]);
-        else if (i == 16 || (i >= 20 && i <= 23)) dp[i] = PySet_New(sp[i]); else dp[i] = Py_NewRef(sp[i]); }
+    PyObject **sp = &src->mint, **dp = &d->mint; for (int i = 0; i < 32; i++) { if (!sp[i]) dp[i] = NULL;
+        else if (i < 10) dp[i] = Py_NewRef(sp[i]);
+        else if (PyDict_Check(sp[i])) dp[i] = PyDict_Copy(sp[i]);
+        else if (PyAnySet_Check(sp[i])) dp[i] = PySet_New(sp[i]);
+        else dp[i] = Py_NewRef(sp[i]); }
     d->win_buf = (Win10Item *)PyMem_Malloc(sizeof(Win10Item) * src->win_cap); memcpy(d->win_buf, src->win_buf, sizeof(Win10Item) * src->win_cap);
     for (uint32_t i = d->win_head; i != d->win_tail; i = (i + 1) & (d->win_cap - 1)) Py_INCREF(d->win_buf[i].wallet); return (PyObject *)d; }
 static PyMemberDef TokenState_members[] = {
@@ -674,7 +722,8 @@ static PyMemberDef TokenState_members[] = {
     M_BL(TokenStateObj,entry_triggered), M_OBJ(TokenStateObj,triggered_structures), M_OBJ(TokenStateObj,_all_traders), M_OBJ(TokenStateObj,_bundler_bridge_candidates),
     M_OBJ(TokenStateObj,_spl_bridge_candidates), M_OBJ(TokenStateObj,_sync_gas_buckets), M_LL(TokenStateObj,last_v_sol_lamports), M_LL(TokenStateObj,last_v_tok_raw),
     M_OBJ(TokenStateObj,token_program), M_OBJ(TokenStateObj,creator), M_LL(TokenStateObj,fee_bps_total), M_BL(TokenStateObj,is_cashback), M_BL(TokenStateObj,is_mayhem),
-    M_BL(TokenStateObj,data_gap), M_OBJ(TokenStateObj,token_name), M_OBJ(TokenStateObj,token_symbol), M_BL(TokenStateObj,_eng_block_logged), {NULL} };
+    M_BL(TokenStateObj,data_gap), M_OBJ(TokenStateObj,token_name), M_OBJ(TokenStateObj,token_symbol), M_BL(TokenStateObj,_eng_block_logged),
+    M_OBJ(TokenStateObj,behavioral_mev_wallets), M_OBJ(TokenStateObj,_genesis_cobuy_wallets), {NULL} };
 static PyMethodDef TokenState_methods[] = {{"apply_event",(PyCFunction)ts_apply_event,METH_O,NULL},{"__copy__",(PyCFunction)ts_copy,METH_NOARGS,NULL},{NULL}};
 static PyTypeObject TokenStateBaseType = { PyVarObject_HEAD_INIT(NULL, 0) .tp_name = "pump_aegis._accel.TokenStateBase", .tp_basicsize = sizeof(TokenStateObj),
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE, .tp_new = TokenStateBase_new, .tp_init = (initproc)TokenStateBase_init,
@@ -719,7 +768,8 @@ static PyObject *engine_step_impl(EngineRunnerObj *runner, ChainEventObj *ev, Py
     if (!fl.valid_inner || ev->kind != 1 || st->is_outer_pool) return Py_NewRef(empty_ret);
     if (PyTuple_GET_ITEM(ctx, 12) == Py_True && !st->has_genesis_mint && PyDict_Contains(PyTuple_GET_ITEM(ctx, 13), st->mint) > 0) return Py_NewRef(empty_ret);
     PyObject *tsets_tup = PyTuple_GET_ITEM(ctx, 10), *tsets[9]; for (int i = 0; i < 9; i++) tsets[i] = PyTuple_GET_ITEM(tsets_tup, i);
-    if (st->curve_pct >= 18.0 && st->valid_swap_count >= 5 && !st->_eng_block_logged) {
+    double min_cp_g = cc->s1_cmin < cc->s2_cmin ? cc->s1_cmin : cc->s2_cmin; long long min_sw_g = cc->s1_swaps < cc->s2_swaps ? cc->s1_swaps : cc->s2_swaps;
+    if (st->curve_pct >= min_cp_g && st->valid_swap_count >= min_sw_g && !st->_eng_block_logged) {
         double mdisp = cc->s1_disp < cc->s2_disp ? cc->s1_disp : cc->s2_disp; if (cc->s3_disp < mdisp) mdisp = cc->s3_disp; int gc = eval_gate_code_c(st, cc, mdisp);
         record_telem_c(st, tsets, gc);
         if (gc > 0) { st->_eng_block_logged = 1; PyObject *rv = PyObject_CallFunction(PyTuple_GET_ITEM(ctx, 14), "OiL", st, gc, ev->slot); Py_XDECREF(rv); } }

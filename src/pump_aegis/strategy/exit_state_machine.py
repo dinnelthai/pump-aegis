@@ -76,7 +76,7 @@ class ExitStateMachine:
                     return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, False, "Inner 30% runner trailing stop locked")
                 return None
             if price >= fp * (1.0 + pos.tp_pct):
-                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= 68.0 and not state.s01_first_sell_fired and state.spl_transfer_count == 0:
+                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= ex.inner_runner_min_purity and not state.s01_first_sell_fired and state.spl_transfer_count == 0:
                     return self._issue_exit(pos, PositionLifecycleState.HOLDING_INNER, ex.inner_tp1_sell_fraction, current_slot, current_ts, price, False, f"Inner TP1 +{pos.tp_pct * 100:.0f}%: lock {ex.inner_tp1_sell_fraction:.0%}, trail {1.0 - ex.inner_tp1_sell_fraction:.0%} runner")
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TP, pos.remaining_fraction, current_slot, current_ts, price, False, f"TP +{pos.tp_pct * 100:.0f}% reached")
             if pos.peak_price_sol_per_m >= fp * (1.0 + pos.trail_activate_pct) and price <= pos.peak_price_sol_per_m * (1.0 - pos.trail_drawdown_pct):

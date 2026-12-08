@@ -1,4 +1,4 @@
-"""Incremental Master 5 Burner-Bridge & Master 1 Sync-Gas Louvain Graph Updater."""
+"""Incremental Master 5 Burner-Bridge & Master 1 (Sync-Gas + Fee-less Genesis Co-Buy) Louvain Graph Updater."""
 
 from __future__ import annotations
 
@@ -63,15 +63,27 @@ def _compute_master5_from_snapshot(pools_snap: Sequence[CompletedPoolSummary], m
 
 
 def _compute_master1_from_snapshot(pools_snap: Sequence[CompletedPoolSummary], m1_cfg: Master1GraphConfig, public_bots: Set[str]) -> Tuple[Set[str], Set[str]]:
-    pair_toks, pair_evs, w_stats = {}, {}, {}
+    pair_toks: Dict[Tuple[str, str], Set[str]] = {}
+    pair_evs: Dict[Tuple[str, str], int] = {}
+    w_stats: Dict[str, List[Tuple[str, bool, float, float]]] = {}
+    cobuy_on = bool(getattr(m1_cfg, "cobuy_enabled", True))
     for pool in pools_snap:
         for w in pool.all_traders:
             if w not in public_bots and ((bt := pool.wallet_buy_tokens.get(w, 0.0)) > 0 or (st := pool.wallet_sell_tokens.get(w, 0.0)) > 0):
                 w_stats.setdefault(w, []).append((pool.mint, pool.is_graduated, pool.wallet_buy_tokens.get(w, 0.0), pool.wallet_sell_tokens.get(w, 0.0)))
+        pool_gas_pairs: Set[Tuple[str, str]] = set()
         for wset in pool.sync_gas_buckets.values():
             if m1_cfg.min_bucket_wallets <= len(cws := sorted(w for w in wset if w not in public_bots)) <= m1_cfg.max_bucket_wallets:
                 for pair in combinations(cws, 2):
-                    pair_toks.setdefault(pair, set()).add(pool.mint); pair_evs[pair] = pair_evs.get(pair, 0) + 1
+                    pair_toks.setdefault(pair, set()).add(pool.mint)
+                    pair_evs[pair] = pair_evs.get(pair, 0) + 1
+                    pool_gas_pairs.add(pair)
+        if cobuy_on and pool.has_genesis_mint and (graw := getattr(pool, "genesis_cobuy_wallets", None)):
+            if m1_cfg.min_bucket_wallets <= len(gws := sorted(w for w in graw if w not in public_bots)) <= m1_cfg.max_bucket_wallets:
+                for pair in combinations(gws, 2):
+                    pair_toks.setdefault(pair, set()).add(pool.mint)
+                    if pair not in pool_gas_pairs:
+                        pair_evs[pair] = pair_evs.get(pair, 0) + 1
     graph = nx.Graph()
     for pair, tset in pair_toks.items():
         if len(tset) >= m1_cfg.min_co_tokens and (ev_cnt := pair_evs.get(pair, 0)) >= m1_cfg.min_co_sync_events:
@@ -87,7 +99,7 @@ def _compute_master1_from_snapshot(pools_snap: Sequence[CompletedPoolSummary], m
         for w in comm:
             for mint, is_g, bt, st in w_stats.get(w, ()):
                 t_grad[mint] = t_grad.get(mint, False) or is_g
-                t_buy[mint], t_sell[mint] = t_buy.get(mint, 0.0) + bt, t_sell.get(mint, 0.0) + st
+                t_buy[mint], t_sell[mint] = t_buy.get(mint, 0.0) + bt, t_sell[mint] + st if mint in t_sell else st
         if len(t_grad) >= m1_cfg.min_cluster_tokens:
             grad_r = sum(1 for g in t_grad.values() if g) / len(t_grad)
             avg_off = sum(min(1.5, t_sell[m] / (t_buy[m] + 1.0)) for m in t_grad) / len(t_grad)
