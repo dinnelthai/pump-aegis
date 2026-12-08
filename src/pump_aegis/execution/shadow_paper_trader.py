@@ -31,7 +31,7 @@ class ShadowPaperTrader(TraderMixin):
         self.live_pending_timeout_slots, self.active_fill_after_sec = live_pending_timeout_slots, max(0.4, float(active_fill_after_sec))
         self.exec_cfg, self.sender_cfg, self.holder_check_fn = exec_cfg, sender_cfg, holder_check_fn
         self._last_amm_poll_mono = self._cum_realized_net_sol = 0.0
-        self._last_prices, self._last_v_sol_ui, self._last_fee_bps = {}, {}, {}
+        self._last_prices, self._last_v_sol_ui, self._last_fee_bps, self._last_curve_pct = {}, {}, {}, {}
         self.pre_buy_holder_blocks = 0
         self.ledger_path = Path(ledger_path) if ledger_path else None
         if self.ledger_path is not None:
@@ -80,6 +80,9 @@ class ShadowPaperTrader(TraderMixin):
 
     def _on_closed(self, pos: PositionRecord, is_graduated: bool) -> None:
         self._apply_live_friction(pos)
+        last_curve = self._last_curve_pct.pop(pos.mint, 0.0)
+        if pos.exit_curve_pct <= 0 and last_curve > 0:
+            pos.exit_curve_pct = round(float(last_curve), 2)
         for d in (self._last_prices, self._last_v_sol_ui, self._last_fee_bps, self._pending_emergency_notes):
             d.pop(pos.mint, None)
         self._cum_realized_net_sol += float(pos.realized_net_sol)
@@ -91,11 +94,12 @@ class ShadowPaperTrader(TraderMixin):
             self.risk.record_trade_result(pos.realized_net_sol)
         if self.audit is not None:
             fp = pos.fill_price_sol_per_m
-            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=pos.order_sol, fill_price=fp, peak_price=pos.peak_price_sol_per_m, peak_gain_pct=round(((pos.peak_price_sol_per_m / fp) - 1.0) * 100.0, 2) if (fp > 0 and pos.peak_price_sol_per_m > 0) else 0.0, outer_peak_mult=round(pos.outer_peak_price / pos.outer_open_price, 3) if (pos.outer_open_price > 0 and pos.outer_peak_price > 0) else 0.0, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason or pos.state.value, hold_sec=max(0, int(pos.exit_ts - pos.fill_ts)) if (pos.exit_ts and pos.fill_ts) else 0, realized_pnl_pct=round(pos.realized_pnl_pct, 3), realized_net_sol=round(pos.realized_net_sol, 6), is_graduated=is_graduated, wallet_balance_sol=self.wallet_balance_sol)
+            slot_lag = max(0, int(pos.fill_slot - pos.signal_slot)) if (pos.fill_slot > 0 and pos.signal_slot > 0) else 0
+            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=pos.order_sol, fill_price=fp, peak_price=pos.peak_price_sol_per_m, peak_gain_pct=round(((pos.peak_price_sol_per_m / fp) - 1.0) * 100.0, 2) if (fp > 0 and pos.peak_price_sol_per_m > 0) else 0.0, outer_peak_mult=round(pos.outer_peak_price / pos.outer_open_price, 3) if (pos.outer_open_price > 0 and pos.outer_peak_price > 0) else 0.0, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason or pos.state.value, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(pos.exit_ts - pos.fill_ts)) if (pos.exit_ts and pos.fill_ts) else 0, realized_pnl_pct=round(pos.realized_pnl_pct, 3), realized_net_sol=round(pos.realized_net_sol, 6), is_graduated=is_graduated, wallet_balance_sol=self.wallet_balance_sol)
 
     def _abort_pending(self, mint: str, pos: PositionRecord, reason: str, slot_lag: int = 0, cand_p: float = 0.0, slip_pct: float = 0.0, track_missed: bool = True) -> PositionRecord:
         pos.state, pos.exit_reason = PositionLifecycleState.IDLE, reason
-        for d in (self._pending_buys, self._last_prices, self._pending_emergency_notes):
+        for d in (self._pending_buys, self._last_prices, self._last_curve_pct, self._pending_emergency_notes):
             d.pop(mint, None)
         if self.risk is not None and hasattr(self.risk, "rollback_entry"):
             self.risk.rollback_entry()
@@ -146,6 +150,8 @@ class ShadowPaperTrader(TraderMixin):
         self._pending_emergency_notes.pop(card.mint, None)
         if state is not None and state.last_price_sol_per_m > 0:
             self._last_prices[card.mint] = state.last_price_sol_per_m
+        if state is not None and state.curve_pct > 0:
+            self._last_curve_pct[card.mint] = float(state.curve_pct)
         if self.audit is not None:
             self.audit.record_decision("PENDING_BUY_CREATED", mint=card.mint, symbol=card.token_symbol, structure=card.structure, branch=card.branch, order_sol=pos.order_sol, signal_slot=card.slot, signal_price=card.signal_price_sol_per_m, max_buy_slippage_pct=pos.max_buy_slippage_pct)
         return pos
@@ -170,6 +176,7 @@ class ShadowPaperTrader(TraderMixin):
         if tracker is None and pos_active is None:
             return None
         if state.last_price_sol_per_m > 0: self._last_prices[mint] = state.last_price_sol_per_m
+        if state.curve_pct > 0: self._last_curve_pct[mint] = float(state.curve_pct)
         if state.last_v_sol_lamports > 0: self._last_v_sol_ui[mint] = state.last_v_sol_lamports / 1e9
         if state.fee_bps_total > 0: self._last_fee_bps[mint] = state.fee_bps_total
         if tracker is not None and self.cfg.exit.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired):
@@ -214,9 +221,13 @@ class ShadowPaperTrader(TraderMixin):
         if existing is None or (self.initial_balance_sol is not None and existing.state == PositionLifecycleState.HOLDING_OUTER_MOONBAG):
             return None
         pos = self.active_positions.pop(mint)
+        if state.curve_pct > 0:
+            self._last_curve_pct[mint] = float(state.curve_pct)
         last_p = state.outer_last_price_sol_per_m if (state.is_outer_pool and state.outer_last_price_sol_per_m > 0) else state.last_price_sol_per_m
         if pos.pending_exit is None:
             pos.state = PositionLifecycleState.EXIT_ALL_TIMESTOP
+            if not pos.exit_note:
+                pos.exit_note = "Pool dormant archive exit"
         return self._settle_active_now(mint, pos, state.last_event_slot, state.last_event_ts, last_p, state.is_graduated)
 
     def _settle_active_now(self, mint: str, pos: PositionRecord, slot_ref: int, now: int, ref_p: float, is_grad: bool) -> PositionRecord:

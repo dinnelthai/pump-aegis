@@ -14,7 +14,7 @@ class ExitStateMachine:
 
     def create_pending_position(self, card: SignalCard, order_sol: float) -> PositionRecord:
         p = self.cfg.exit.profiles[card.structure]
-        return PositionRecord(mint=card.mint, structure=card.structure, branch=card.branch, state=PositionLifecycleState.PENDING_BUY, signal_slot=card.slot, signal_ts=card.block_time, signal_price_sol_per_m=card.signal_price_sol_per_m, order_sol=order_sol, max_buy_slippage_pct=p.max_buy_slippage_pct, tp_pct=p.tp_pct, trail_activate_pct=p.trail_activate_pct, trail_drawdown_pct=p.trail_drawdown_pct, sl_pct=p.sl_pct, max_hold_sec=p.max_hold_sec, token_name=card.token_name, token_symbol=card.token_symbol)
+        return PositionRecord(mint=card.mint, structure=card.structure, branch=card.branch, state=PositionLifecycleState.PENDING_BUY, signal_slot=card.slot, signal_ts=card.block_time, signal_price_sol_per_m=card.signal_price_sol_per_m, order_sol=order_sol, max_buy_slippage_pct=p.max_buy_slippage_pct, tp_pct=p.tp_pct, trail_activate_pct=p.trail_activate_pct, trail_drawdown_pct=p.trail_drawdown_pct, sl_pct=p.sl_pct, max_hold_sec=p.max_hold_sec, token_name=card.token_name, token_symbol=card.token_symbol, entry_curve_pct=round(float(card.curve_pct), 2), entry_purity=round(float(card.live_purity_score), 2))
 
     def check_pending_buy(self, pos: PositionRecord, current_slot: int, candidate_fill_price: Optional[float] = None) -> bool:
         if pos.state != PositionLifecycleState.PENDING_BUY:
@@ -158,6 +158,8 @@ class ExitStateMachine:
         blended = (pos.realized_weighted_ret + pos.remaining_fraction * leg_ret) if pos.realized_weighted_ret != 0.0 else (((1.0 - pos.remaining_fraction) * ((pos.inner_partial_exit_price * fee_mult - fp) / fp) + pos.remaining_fraction * leg_ret) if (pos.inner_partial_exit_price > 0 and pos.remaining_fraction < 1.0 and fp > 0) else leg_ret)
         pos.exit_slot, pos.exit_ts, pos.exit_price_sol_per_m = exit_slot, exit_ts, exit_price_sol_per_m
         pos.exit_reason = "EXIT_TP1_RUNNER_TRAIL" if (pos.inner_tp1_done and inst is not None and inst.reason == PositionLifecycleState.EXIT_ALL_TRAIL) else (inst.reason.value if inst is not None else pos.state.value)
+        if inst is not None and inst.note:
+            pos.exit_note = inst.note
         pos.realized_pnl_pct = round(max(-99.0, min(100_000.0, blended * 100.0)), 3)
         pos.realized_net_sol = round(pos.order_sol * (pos.realized_pnl_pct / 100.0), 6)
         pos.remaining_fraction, pos.pending_exit, pos.state = 0.0, None, PositionLifecycleState.CLOSED
@@ -166,5 +168,6 @@ class ExitStateMachine:
         ex = self.cfg.exit
         if reason not in (PositionLifecycleState.BIFURCATION_94, PositionLifecycleState.HOLDING_INNER, PositionLifecycleState.CLOSED):
             pos.state = reason
+        pos.exit_note = note
         pos.pending_exit = inst = ExitInstruction(mint=pos.mint, reason=reason, sell_fraction=sell_fraction, trigger_slot=slot, trigger_ts=ts, trigger_price_sol_per_m=price, urgent_zero_ms=urgent, priority_fee_lamports=ex.priority_fee_escalation_lamports[1 if urgent else 0], max_slippage_pct=ex.emergency_slippage_escalation_pct[1 if urgent else 0], attempt=1, note=note)
         return inst

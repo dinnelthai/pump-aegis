@@ -24,9 +24,32 @@ def _interp(obj: Any) -> Any:
         return "" if not all(vals) else _ENV_RE.sub(lambda m: os.environ.get(m.group(1), ""), obj)
     return [_interp(x) for x in obj] if isinstance(obj, list) else ({k: _interp(v) for k, v in obj.items()} if isinstance(obj, dict) else obj)
 
-def _unresolved(url: str) -> bool: return (not url) or url.endswith("=") or "//:" in url
-RpcEndpointCfg = make_dataclass("RpcEndpointCfg", (("name", str), ("http_url", str), ("read", bool, True), ("send", bool, True), ("enabled", bool, True)))
-StreamSourceCfg = make_dataclass("StreamSourceCfg", (("name", str), ("kind", str), ("url", str), ("x_token", str, ""), ("enabled", bool, True), ("commitment", str, "")))
+def _unresolved(url: str) -> bool: return (not url) or url.endswith("=") or "//:" in url or "{key}" in url
+
+def _expand_key_urls(base_url: str, extra_urls: Any, api_keys_env: str, url_template: str) -> List[str]:
+    out: List[str] = []
+    seen: set[str] = set()
+    def _add(u: str) -> None:
+        u = u.strip()
+        if u and not _unresolved(u) and u not in seen:
+            seen.add(u)
+            out.append(u)
+    if api_keys_env and url_template:
+        raw_keys = os.environ.get(api_keys_env, "")
+        for part in raw_keys.split(","):
+            k = part.strip().strip("/")
+            if k:
+                _add(url_template.replace("{key}", k))
+    if isinstance(extra_urls, (list, tuple)):
+        for u in extra_urls:
+            if isinstance(u, str):
+                _add(u)
+    if base_url:
+        _add(base_url)
+    return out
+
+RpcEndpointCfg = make_dataclass("RpcEndpointCfg", (("name", str), ("http_url", str), ("read", bool, True), ("send", bool, True), ("enabled", bool, True), ("api_keys_env", str, ""), ("url_template", str, "")))
+StreamSourceCfg = make_dataclass("StreamSourceCfg", (("name", str), ("kind", str), ("url", str), ("x_token", str, ""), ("enabled", bool, True), ("commitment", str, ""), ("urls", List[str], field(default_factory=list)), ("api_keys_env", str, ""), ("url_template", str, ""), ("rate_limit_cooldown_sec", float, 3600.0), ("max_messages_per_key", int, 0)))
 SenderCfg = make_dataclass("SenderCfg", (("name", str), ("kind", str), ("url", str), ("enabled", bool, True), ("requires_tip", bool, False)))
 StreamCfg = make_dataclass("StreamCfg", (("commitment", str, "processed"), ("dedup_capacity", int, 50_000), ("stall_gap_sec", float, 2.0), ("require_observed_create", bool, True), ("block_entries_after_gap", bool, True)))
 SenderSettings = make_dataclass("SenderSettings", (("tip_accounts", Tuple[str, ...], DEFAULT_JITO_TIP_ACCOUNTS), ("helius_tip_accounts", Tuple[str, ...], DEFAULT_HELIUS_TIP_ACCOUNTS), ("buy_tip_lamports", int, 100_000), ("sell_tip_lamports", int, 100_000), ("min_tip_per_sender_lamports", int, 100_000), ("urgent_tip_multiplier", float, 5.0), ("max_tip_bps_of_order", int, 0), ("private_sender_only", bool, False), ("rebroadcast_interval_ms", int, 400), ("buy_confirm_timeout_sec", float, 2.0), ("buy_max_rebroadcasts", int, 1), ("confirm_timeout_sec", float, 30.0), ("confirm_poll_ms", int, 150), ("confirm_commitment", str, "confirmed"), ("dynamic_tip_enabled", bool, True), ("tip_floor_url", str, DEFAULT_JITO_TIP_FLOOR_URL), ("tip_floor_refresh_sec", float, 10.0), ("min_dynamic_tip_lamports", int, 25_000), ("keepalive_interval_sec", float, 15.0)))
@@ -43,7 +66,8 @@ class LiveConfig:
     @property
     def active_rpc_endpoints(self) -> List[Any]: return [e for e in self.rpc_endpoints if e.enabled and not _unresolved(e.http_url)]
     @property
-    def active_stream_sources(self) -> List[Any]: return [s for s in self.stream_sources if s.enabled and not _unresolved(s.url)]
+    def active_stream_sources(self) -> List[Any]:
+        return [s for s in self.stream_sources if s.enabled and (not _unresolved(s.url) or any(not _unresolved(u) for u in getattr(s, "urls", ())))]
     @property
     def active_senders(self) -> List[Any]: return [s for s in self.senders if s.enabled and not _unresolved(s.url)]
     def validate(self) -> List[str]:
@@ -67,12 +91,31 @@ def load_live_config(path: str | Path | None = None, dotenv_path: str | Path = "
         raise FileNotFoundError(f"live config not found: {[str(c) for c in candidates]}")
     raw = _interp(tomllib.loads(cfg_path.read_text(encoding="utf-8")))
     mode, wallet, persist = _sec(raw, "mode"), _sec(raw, "wallet"), _sec(raw, "persistence")
+    rpc_endpoints: List[Any] = []
+    for e in raw.get("rpc_endpoints", []):
+        ep = _fill(RpcEndpointCfg, e)
+        expanded = _expand_key_urls(ep.http_url, None, ep.api_keys_env, ep.url_template)
+        if len(expanded) > 1:
+            for idx, u in enumerate(expanded, 1):
+                rpc_endpoints.append(RpcEndpointCfg(name=f"{ep.name}-{idx}", http_url=u, read=ep.read, send=ep.send, enabled=ep.enabled))
+        else:
+            if expanded:
+                ep.http_url = expanded[0]
+            rpc_endpoints.append(ep)
+    stream_sources: List[Any] = []
+    for e in raw.get("stream_sources", []):
+        ss = _fill(StreamSourceCfg, e)
+        expanded = _expand_key_urls(ss.url, ss.urls, ss.api_keys_env, ss.url_template)
+        ss.urls = expanded
+        if expanded and _unresolved(ss.url):
+            ss.url = expanded[0]
+        stream_sources.append(ss)
     cfg = LiveConfig(
         run_mode=str(os.environ.get("PUMP_AEGIS_MODE") or mode.get("run_mode", "shadow")).lower(),
         keypair_path=str(wallet.get("keypair_path", "")), private_key_env=str(wallet.get("private_key_env", "PUMP_AEGIS_PRIVATE_KEY")),
         sqlite_path=str(persist.get("sqlite_path", "runtime_data/pump_aegis.db")),
-        rpc_endpoints=[_fill(RpcEndpointCfg, e) for e in raw.get("rpc_endpoints", [])],
-        stream_sources=[_fill(StreamSourceCfg, e) for e in raw.get("stream_sources", [])],
+        rpc_endpoints=rpc_endpoints,
+        stream_sources=stream_sources,
         senders=[_fill(SenderCfg, e) for e in raw.get("senders", [])],
         stream=_fill(StreamCfg, _sec(raw, "stream")), sender=_fill(SenderSettings, _sec(raw, "sender")),
         execution=_fill(ExecutionCfg, _sec(raw, "execution")), risk=_fill(RiskCfg, _sec(raw, "risk")),
@@ -83,7 +126,9 @@ def load_live_config(path: str | Path | None = None, dotenv_path: str | Path = "
     return cfg
 
 def redact_url(url: str) -> str:
-    return re.sub(r'/([A-Za-z0-9_\-]{24,})(?=/|\?|\s|"|\x27|\)|$)', '/***', re.sub(r'((?:api[-_]?key|token)=)[^&\s"\x27)]+', r'\1***', url, flags=re.I))
+    s = re.sub(r'((?:api[-_]?key|token)=)[^&\s"\x27)]+', r'\1***', url, flags=re.I)
+    s = re.sub(r'(/solana/(?:mainnet|devnet|testnet)/)[^/?\s"\x27)]+', r'\1***', s, flags=re.I)
+    return re.sub(r'/([A-Za-z0-9_\-]{24,})(?=/|\?|\s|"|\x27|\)|$)', '/***', s)
 
 def find_sender_tip_requirement(cfg: LiveConfig) -> bool: return any(s.requires_tip or s.kind in ("jito", "helius_sender") for s in cfg.active_senders)
 

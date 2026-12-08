@@ -154,9 +154,13 @@ class PumpAegisEngine:
             await self.signal_hub.broadcast({"type": "POSITION_UPDATE", "data": self.shadow_trader.closed_positions[-1].to_dict()})
         return cards
 
-    def mark_data_gap(self) -> int:
-        for st in self.active_pools.values(): st.data_gap = True
-        return len(self.active_pools)
+    def mark_data_gap(self, tol_pct: float = 0.5) -> int:
+        tainted = 0
+        for st in self.active_pools.values():
+            if not st.is_ledger_closed(tol_pct):
+                st.data_gap = True
+                tainted += 1
+        return tainted
 
     def _record_traders_fast(self, traders: Iterable[str], mint: str, ts: int) -> None:
         rep = self.reputation

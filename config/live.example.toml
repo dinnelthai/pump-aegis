@@ -28,6 +28,9 @@ sqlite_path = "runtime_data/pump_aegis.db"
 [[rpc_endpoints]]
 name = "zan"
 http_url = "https://api.zan.top/node/v1/solana/mainnet/${ZAN_API_KEY}"
+# Optional comma-separated multi-key expansion (ZAN_API_KEYS=key1,key2,key3 -> zan-1, zan-2, zan-3)
+api_keys_env = "ZAN_API_KEYS"
+url_template = "https://api.zan.top/node/v1/solana/mainnet/{key}"
 read = true
 send = true
 
@@ -65,13 +68,22 @@ enabled = false
 name = "zan-ws"
 kind = "ws_logs"
 url = "wss://api.zan.top/node/ws/v1/solana/mainnet/${ZAN_API_KEY}"
-# Enable only if your ZAN plan includes Solana WebSocket access (otherwise returns HTTP 401)
-enabled = false
+# Active-Standby multi-key rotation pool: maintains strictly 1 active WS connection at a time.
+# Set ZAN_API_KEYS=key1,key2,key3 in .env; on HTTP 429/401/403/usage-cap the active key cools down
+# for rate_limit_cooldown_sec and immediately fails over to the next available key.
+api_keys_env = "ZAN_API_KEYS"
+url_template = "wss://api.zan.top/node/ws/v1/solana/mainnet/{key}"
+rate_limit_cooldown_sec = 3600.0
+# Optional proactive rotation after N messages per key (0 = disabled, rotate only on rate-limit/quota)
+max_messages_per_key = 0
+enabled = true
 
 [[stream_sources]]
 name = "helius-ws"
 kind = "ws_logs"
 url = "wss://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
+# Disabled by default to avoid free-tier HTTP 429 reconnect storms; enable only on paid/dedicated Helius WS plans
+enabled = false
 
 [[stream_sources]]
 name = "helius-enhanced"
@@ -93,7 +105,7 @@ url = "${QUICKNODE_WS_URL}"
 [stream]
 commitment = "processed"
 dedup_capacity = 50000
-stall_gap_sec = 2.0
+stall_gap_sec = 4.0
 # Only auto-enter pools whose CreateEvent we observed live (full genesis ledger => L1/L1b/S1-A valid)
 require_observed_create = true
 # Pools active during a stream gap have incomplete state -> never auto-enter them
@@ -180,14 +192,14 @@ pre_buy_ledger_tol_pct = 0.5
 pre_buy_max_top10_pct = 45.0
 pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
-# Execution alpha guards calibrated on live stream MFE/slippage forensics:
-max_negative_buy_slippage_pct = 0.012
-max_entry_chase_pct = 0.075
+# Execution alpha guards aligned with strategy_v2_1.toml (single source of truth):
+max_negative_buy_slippage_pct = 0.0
+max_entry_chase_pct = 0.10
 live_s1_s2_curve_min_pct = 34.0
-live_s1_s2_curve_max_pct = 62.0
-# 47k-token empirically validated Alpha-1/Alpha-2 + Wave-Whale Cohort Inner->Outer Carry:
+live_s1_s2_curve_max_pct = 78.0
+# Native 47k-token validated four-tier ExitStateMachine.evaluate_tick (cohort overlay disabled by default):
 allowed_branches = ["S1_B_CLEAN_WASHOUT", "S2_B_VWAP_CONSOLIDATION", "S2_VELOCITY_SURGE"]
-cohort_exit_enabled = true
+cohort_exit_enabled = false
 cohort_min_whale_sol = 1.0
 cohort_offload_exit_ratio = 0.20
 cohort_outer_offload_exit_ratio = 0.25

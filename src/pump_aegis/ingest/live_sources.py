@@ -18,12 +18,26 @@ log = logging.getLogger("pump_aegis.ingest")
 PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 _FAST_SIG_RE = re.compile(r'"signature"\s*:\s*"([1-9A-HJ-NP-Za-km-z]{64,96})"')
 _FAST_ERR_NULL_RE = re.compile(r'"err"\s*:\s*null')
+_RATE_LIMIT_RE = re.compile(r"\b(?:429|401|403)\b|usage\s*cap|rate\s*limit|ratelimit|quota|too\s+many\s+requests|limit\s+exceeded|credits?\s+exhausted", re.I)
 parse_logs_notification = _accel.fast_parse_ws_logs
 _b58_any = _accel.b58encode_any
 TokenBalanceEntry = make_dataclass("TokenBalanceEntry", (("mint", str), ("owner", str), ("raw_amount", int)), slots=True)
 RawTxEnvelope = _accel.RawTxEnvelope
-SourceStats = make_dataclass("SourceStats", (("name", str), ("kind", str), ("connected", bool, False), ("messages", int, 0), ("first_arrivals", int, 0), ("reconnects", int, 0), ("last_msg_mono", float, 0.0), ("last_error", str, "")))
+SourceStats = make_dataclass("SourceStats", (("name", str), ("kind", str), ("connected", bool, False), ("messages", int, 0), ("first_arrivals", int, 0), ("reconnects", int, 0), ("last_msg_mono", float, 0.0), ("last_error", str, ""), ("active_key_index", int, 0), ("total_keys", int, 1), ("available_keys", int, 1), ("cooled_down_keys", int, 0), ("key_rotations", int, 0), ("active_url_redacted", str, "")))
 GapRecord = make_dataclass("GapRecord", (("started_mono", float), ("ended_mono", float, 0.0), ("started_wall", float, field(default_factory=time.time))))
+
+
+class _RateLimitError(RuntimeError):
+    """Raised when an upstream WS returns a rate-limit / quota / auth JSON-RPC error."""
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    if isinstance(exc, _RateLimitError):
+        return True
+    resp = getattr(exc, "response", None)
+    if resp is not None and getattr(resp, "status_code", None) in (401, 403, 429):
+        return True
+    return bool(_RATE_LIMIT_RE.search(str(exc)))
 
 def _parse_json_token_balances(items: Any) -> List[Any]:
     out: List[Any] = []
@@ -45,6 +59,9 @@ class BaseSource:
         self.stats, self.fast_dedup_fn, self._stop = SourceStats(name=name, kind=self.kind), None, False
 
     def stop(self) -> None: self._stop = True
+
+    def snapshot_stats(self) -> Dict[str, Any]:
+        return vars(self.stats)
 
     async def run(self, out: "asyncio.Queue[Any]") -> None:
         backoff = 0.5
@@ -73,15 +90,79 @@ class BaseSource:
         try: out.put_nowait(env)
         except asyncio.QueueFull: self.stats.last_error = "queue_full_drop"
 
-class WsLogsSource(BaseSource):
+class RotatingWsLogsSource(BaseSource):
+    """Active-Standby WebSocket logsSubscribe source with per-key rate-limit cooldown & rotation.
+
+    Maintains strictly ONE active WebSocket connection at any time to avoid multiplying credit usage.
+    """
     kind = "ws_logs"
 
-    def __init__(self, name: str, ws_url: str, commitment: str = "processed", program_ids: Sequence[str] = (PUMP_PROGRAM_ID,)) -> None:
+    def __init__(
+        self,
+        name: str,
+        urls: Sequence[str],
+        commitment: str = "processed",
+        program_ids: Sequence[str] = (PUMP_PROGRAM_ID,),
+        *,
+        rate_limit_cooldown_sec: float = 3600.0,
+        max_messages_per_key: int = 0,
+        max_cooldown_sleep_sec: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         super().__init__(name, commitment, program_ids)
-        self.ws_url = ws_url
+        deduped: List[str] = []
+        for u in urls:
+            if u and u not in deduped:
+                deduped.append(u)
+        if not deduped:
+            raise ValueError(f"RotatingWsLogsSource({name}) requires at least one url")
+        self._urls: List[str] = deduped
+        self._cooldown_until: List[float] = [0.0] * len(self._urls)
+        self._active_idx: int = 0
+        self._rotations: int = 0
+        self.rate_limit_cooldown_sec = max(0.0, float(rate_limit_cooldown_sec))
+        self.max_messages_per_key = max(0, int(max_messages_per_key))
+        self.max_cooldown_sleep_sec = max(0.05, float(max_cooldown_sleep_sec))
+        self._clock = clock
+        self._sync_key_stats()
 
-    async def _session(self, out: "asyncio.Queue[Any]") -> None:
-        async with websockets.connect(self.ws_url, ping_interval=10, ping_timeout=10, max_size=16 * 1024 * 1024) as ws:
+    @property
+    def ws_url(self) -> str:
+        return self._urls[self._active_idx]
+
+    @property
+    def urls(self) -> List[str]:
+        return list(self._urls)
+
+    def _sync_key_stats(self, now: Optional[float] = None) -> Tuple[int, int]:
+        from pump_aegis.live_config import redact_url
+        t = self._clock() if now is None else now
+        cooled = sum(1 for until in self._cooldown_until if until > t)
+        avail = len(self._urls) - cooled
+        self.stats.active_key_index = self._active_idx
+        self.stats.total_keys = len(self._urls)
+        self.stats.available_keys = avail
+        self.stats.cooled_down_keys = cooled
+        self.stats.key_rotations = self._rotations
+        self.stats.active_url_redacted = redact_url(self._urls[self._active_idx])
+        return avail, cooled
+
+    def snapshot_stats(self) -> Dict[str, Any]:
+        self._sync_key_stats()
+        return vars(self.stats)
+
+    def _next_available_idx(self, now: float, start_after: Optional[int] = None) -> Optional[int]:
+        n = len(self._urls)
+        start = ((start_after + 1) % n) if start_after is not None else self._active_idx
+        for off in range(n):
+            idx = (start + off) % n
+            if self._cooldown_until[idx] <= now:
+                return idx
+        return None
+
+    async def _session_for_url(self, out: "asyncio.Queue[Any]", ws_url: str) -> bool:
+        msgs_this_key = 0
+        async with websockets.connect(ws_url, ping_interval=10, ping_timeout=10, max_size=16 * 1024 * 1024) as ws:
             for i, pid in enumerate(self.program_ids):
                 await ws.send(orjson.dumps({"jsonrpc": "2.0", "id": i + 1, "method": "logsSubscribe", "params": [{"mentions": [pid]}, {"commitment": self.commitment}]}).decode())
             self.stats.connected = True
@@ -92,9 +173,115 @@ class WsLogsSource(BaseSource):
                     if (m := _FAST_SIG_RE.search(rs)) is not None and _FAST_ERR_NULL_RE.search(rs) and self.fast_dedup_fn(m.group(1)):
                         self.stats.messages += 1
                         self.stats.last_msg_mono = time.monotonic()
+                        msgs_this_key += 1
+                        if self.max_messages_per_key > 0 and msgs_this_key >= self.max_messages_per_key and len(self._urls) > 1:
+                            return True
                         continue
                 if (env := parse_logs_notification(raw, self.name)) is not None:
                     self._emit(out, env)
+                    msgs_this_key += 1
+                    if self.max_messages_per_key > 0 and msgs_this_key >= self.max_messages_per_key and len(self._urls) > 1:
+                        return True
+                else:
+                    rs = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                    if '"error"' in rs and _RATE_LIMIT_RE.search(rs):
+                        raise _RateLimitError(rs[:160])
+        return False
+
+    async def _session(self, out: "asyncio.Queue[Any]") -> None:
+        await self._session_for_url(out, self._urls[self._active_idx])
+
+    async def run(self, out: "asyncio.Queue[Any]") -> None:
+        from pump_aegis.live_config import redact_url
+        backoff = 0.5
+        while not self._stop:
+            now = self._clock()
+            if self._cooldown_until[self._active_idx] > now:
+                nxt = self._next_available_idx(now, start_after=self._active_idx)
+                if nxt is None:
+                    self.stats.connected = False
+                    self._sync_key_stats(now)
+                    wait = min(self.max_cooldown_sleep_sec, max(0.05, min(self._cooldown_until) - now))
+                    log.warning("source %s all %d keys in cooldown; sleeping %.1fs", self.name, len(self._urls), wait)
+                    await asyncio.sleep(wait)
+                    continue
+                if nxt != self._active_idx:
+                    self._active_idx = nxt
+                    self._rotations += 1
+            self._sync_key_stats(now)
+            try:
+                rotated = await self._session_for_url(out, self._urls[self._active_idx])
+                backoff = 0.5
+                self.stats.connected = False
+                if rotated and not self._stop:
+                    cur = self._active_idx
+                    nxt = self._next_available_idx(self._clock(), start_after=cur)
+                    if nxt is not None and nxt != cur:
+                        self._active_idx = nxt
+                        self._rotations += 1
+                        self._sync_key_stats()
+                        log.info("source %s rotated key[%d]->key[%d] after %d msgs", self.name, cur, nxt, self.max_messages_per_key)
+                    continue
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.stats.connected = False
+                err_str = f"{type(exc).__name__}: {redact_url(str(exc))[:160]}"
+                self.stats.last_error = err_str
+                if _is_rate_limit_error(exc):
+                    t_now = self._clock()
+                    cur = self._active_idx
+                    self._cooldown_until[cur] = t_now + self.rate_limit_cooldown_sec
+                    nxt = self._next_available_idx(t_now, start_after=cur)
+                    if nxt is not None and nxt != cur:
+                        self._active_idx = nxt
+                        self._rotations += 1
+                        avail, _ = self._sync_key_stats(t_now)
+                        log.warning("source %s key[%d] rate-limited (%s); rotating to key[%d] (%d/%d available)", self.name, cur, err_str, nxt, avail, len(self._urls))
+                        backoff = 0.5
+                        continue
+                    self._sync_key_stats(t_now)
+                    if self._stop:
+                        break
+                    wait = min(self.max_cooldown_sleep_sec, max(0.05, min(self._cooldown_until) - t_now))
+                    log.warning("source %s key[%d] rate-limited (%s); all %d keys in cooldown, sleeping %.1fs", self.name, cur, err_str, len(self._urls), wait)
+                    await asyncio.sleep(wait)
+                    continue
+                log.warning("source %s key[%d] disconnected: %s", self.name, self._active_idx, err_str)
+            self.stats.connected = False
+            if self._stop:
+                break
+            self.stats.reconnects += 1
+            await asyncio.sleep(backoff)
+            backoff = min(5.0, backoff * 1.8)
+
+
+class WsLogsSource(RotatingWsLogsSource):
+    kind = "ws_logs"
+
+    def __init__(
+        self,
+        name: str,
+        ws_url: str,
+        commitment: str = "processed",
+        program_ids: Sequence[str] = (PUMP_PROGRAM_ID,),
+        *,
+        urls: Optional[Sequence[str]] = None,
+        rate_limit_cooldown_sec: float = 3600.0,
+        max_messages_per_key: int = 0,
+        max_cooldown_sleep_sec: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(
+            name,
+            list(urls) if urls else [ws_url],
+            commitment=commitment,
+            program_ids=program_ids,
+            rate_limit_cooldown_sec=rate_limit_cooldown_sec,
+            max_messages_per_key=max_messages_per_key,
+            max_cooldown_sleep_sec=max_cooldown_sleep_sec,
+            clock=clock,
+        )
 
 class HeliusTransactionSource(BaseSource):
     kind = "helius_tx"
@@ -272,7 +459,7 @@ class MultiSourceStream:
         for t in self._tasks: t.cancel()
 
     def snapshot(self) -> Dict[str, object]:
-        return {"sources": [vars(s.stats) for s in self.sources], "decoded_events": self.decoded_events, "duplicate_txs": self.duplicate_txs, "late_fee_enrichments": self.late_fee_enrichments, "gaps": len(self.gaps), "in_gap": self._open_gap is not None, "queue_depth": self._queue.qsize()}
+        return {"sources": [s.snapshot_stats() for s in self.sources], "decoded_events": self.decoded_events, "duplicate_txs": self.duplicate_txs, "late_fee_enrichments": self.late_fee_enrichments, "gaps": len(self.gaps), "in_gap": self._open_gap is not None, "queue_depth": self._queue.qsize()}
 
     def _close_gap(self, gap: Any, ended_mono: float) -> None:
         gap.ended_mono = ended_mono
@@ -356,10 +543,20 @@ class MultiSourceStream:
 def build_sources_from_config(stream_cfgs: Sequence[dict], commitment: str) -> List[BaseSource]:
     out: List[BaseSource] = []
     for sc in stream_cfgs:
-        if not sc.get("enabled", True) or not sc.get("url"):
+        if not sc.get("enabled", True):
             continue
-        kind, name, url, cm = sc.get("kind", "ws_logs"), sc.get("name", sc.get("kind", "ws_logs")), sc["url"], sc.get("commitment", commitment)
-        if kind == "ws_logs": out.append(WsLogsSource(name, url, cm))
+        kind, name, cm = sc.get("kind", "ws_logs"), sc.get("name", sc.get("kind", "ws_logs")), sc.get("commitment") or commitment
+        urls = [u for u in (sc.get("urls") or []) if u]
+        url = sc.get("url") or (urls[0] if urls else "")
+        if not url and not urls:
+            continue
+        if kind == "ws_logs":
+            cooldown = float(sc.get("rate_limit_cooldown_sec", 3600.0))
+            max_msgs = int(sc.get("max_messages_per_key", 0))
+            if len(urls) > 1:
+                out.append(RotatingWsLogsSource(name, urls, cm, rate_limit_cooldown_sec=cooldown, max_messages_per_key=max_msgs))
+            else:
+                out.append(WsLogsSource(name, urls[0] if urls else url, cm, rate_limit_cooldown_sec=cooldown, max_messages_per_key=max_msgs))
         elif kind == "helius_tx": out.append(HeliusTransactionSource(name, url, cm))
         elif kind == "yellowstone": out.append(YellowstoneGrpcSource(name, url, sc.get("x_token", ""), cm))
         else: raise ValueError(f"unknown stream source kind: {kind}")

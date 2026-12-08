@@ -315,6 +315,10 @@ class LiveTrader(TraderMixin):
         pos.state, pos.pending_exit, pos.remaining_fraction = PositionLifecycleState.CLOSED, None, 0.0
         if reason_suffix:
             pos.exit_reason = f"{pos.exit_reason}|{reason_suffix}" if pos.exit_reason else reason_suffix
+            if not pos.exit_note:
+                pos.exit_note = reason_suffix
+        if (st := self._states.get(pos.mint)) is not None and st.curve_pct > 0:
+            pos.exit_curve_pct = round(float(st.curve_pct), 2)
         pos.realized_net_sol = round(net / 1e9, 9)
         pos.realized_pnl_pct = round((net / pos.cost_lamports) * 100.0, 3) if pos.cost_lamports > 0 else 0.0
         del self.active_positions[pos.mint]
@@ -325,7 +329,8 @@ class LiveTrader(TraderMixin):
         self.store.record_closed_trade(pos, int(time.time()))
         self.risk.record_trade_result(pos.realized_net_sol)
         if self.audit is not None:
-            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=round(pos.cost_lamports / 1e9, 6), fill_price=pos.fill_price_sol_per_m, peak_price=pos.peak_price_sol_per_m, outer_peak_price=pos.outer_peak_price, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason, hold_sec=max(0, int(ts - pos.fill_ts)) if (ts and pos.fill_ts) else 0, realized_pnl_pct=pos.realized_pnl_pct, realized_net_sol=pos.realized_net_sol, is_graduated=is_grad)
+            slot_lag = max(0, int(pos.fill_slot - pos.signal_slot)) if (pos.fill_slot > 0 and pos.signal_slot > 0) else 0
+            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=round(pos.cost_lamports / 1e9, 6), fill_price=pos.fill_price_sol_per_m, peak_price=pos.peak_price_sol_per_m, outer_peak_price=pos.outer_peak_price, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(ts - pos.fill_ts)) if (ts and pos.fill_ts) else 0, realized_pnl_pct=pos.realized_pnl_pct, realized_net_sol=pos.realized_net_sol, is_graduated=is_grad)
         self._notify(pos)
         self._alert(f"CLOSE {pos.structure} {pos.mint[:8]}… {pos.exit_reason} net {pos.realized_net_sol:+.4f} SOL ({pos.realized_pnl_pct:+.1f}%) | day {self.risk.daily_net_sol:+.4f} SOL")
     async def _verify_expired_buy_not_landed(self, mint: str, token_program: str) -> None:

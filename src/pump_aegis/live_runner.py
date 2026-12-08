@@ -73,9 +73,12 @@ class LiveBotRunner:
         return self.engine
     def _on_gap(self) -> None:
         assert self.engine is not None
-        n = self.engine.mark_data_gap()
-        self.store.record_risk_event("STREAM_GAP", f"pools_tainted={n}")
-        log.warning("stream gap detected: %d pools excluded from auto-entry", n)
+        total_active = len(self.engine.active_pools)
+        tol_pct = float(getattr(self.live_cfg.execution, "pre_buy_ledger_tol_pct", 0.5))
+        tainted = self.engine.mark_data_gap(tol_pct=tol_pct)
+        preserved = max(0, total_active - tainted)
+        self.store.record_risk_event("STREAM_GAP", f"pools_tainted={tainted} pools_preserved={preserved} total_active={total_active}")
+        log.warning("stream gap detected: %d/%d pools tainted (preserved=%d closed-ledger pools)", tainted, total_active, preserved)
     def _on_position_update(self, pos: PositionRecord) -> None:
         assert self.engine is not None
         payload = self.engine.signal_hub.record_position_sync(pos)
@@ -83,7 +86,7 @@ class LiveBotRunner:
         except RuntimeError: pass
     def describe(self) -> Dict[str, Any]:
         c = self.live_cfg
-        return {"mode": self.mode, "config": c.source_path, "rpc_endpoints": [f"{e.name}: {redact_url(e.http_url)}" for e in c.active_rpc_endpoints], "stream_sources": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" for s in c.active_stream_sources], "senders": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" for s in c.active_senders], "risk": vars(c.risk)}
+        return {"mode": self.mode, "config": c.source_path, "rpc_endpoints": [f"{e.name}: {redact_url(e.http_url)}" for e in c.active_rpc_endpoints], "stream_sources": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" + (f" ({len(s.urls)} keys)" if len(getattr(s, "urls", ())) > 1 else "") for s in c.active_stream_sources], "senders": [f"{s.name} [{s.kind}]: {redact_url(s.url)}" for s in c.active_senders], "risk": vars(c.risk)}
     async def _consume(self) -> None:
         assert self.stream is not None and self.engine is not None
         pid = self.engine.cfg.protocol.pumpfun_program_id

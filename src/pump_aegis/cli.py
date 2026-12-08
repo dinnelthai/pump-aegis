@@ -101,7 +101,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         await rpc.close()
 
     asyncio.run(_probe())
-    report["stream_sources"] = [f"{s.name} [{s.kind}] {redact_url(s.url)}" for s in live_cfg.active_stream_sources]
+    report["stream_sources"] = [f"{s.name} [{s.kind}] {redact_url(s.url)}" + (f" ({len(s.urls)} keys)" if len(getattr(s, "urls", ())) > 1 else "") for s in live_cfg.active_stream_sources]
     report["senders"] = [f"{s.name} [{s.kind}] {redact_url(s.url)}" for s in live_cfg.active_senders]
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if not report["problems"] else 1
