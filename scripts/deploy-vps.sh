@@ -20,6 +20,7 @@ rsync -az --delete \
   --exclude '.venv/' \
   --exclude '.pytest_cache/' \
   --exclude '__pycache__/' \
+  --exclude '*.so' \
   --exclude '.env' \
   --exclude 'config/live.toml' \
   --exclude 'secrets/' \
@@ -33,7 +34,8 @@ ssh ${SSH_OPTS} "${VPS_HOST}" "
   export PATH=\"\$HOME/.local/bin:\$PATH\"
   cd ${REMOTE_DIR}
   if [ -x .venv/bin/python ]; then
-    uv pip install --python .venv/bin/python --no-deps -e .
+    uv pip install --python .venv/bin/python -e .
+    .venv/bin/python -c "import pump_aegis._accel_loader"
   fi
   cp scripts/pump-aegis.service /etc/systemd/system/pump-aegis.service
   systemctl daemon-reload

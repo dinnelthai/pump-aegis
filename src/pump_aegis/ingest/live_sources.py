@@ -1,90 +1,52 @@
-"""Provider-agnostic multi-source Pump.fun event ingestion.
-
-Supported source kinds (mix & match in config, all race concurrently with signature de-duplication):
-
-* ``ws_logs``      - standard Solana ``logsSubscribe`` (any RPC: Helius / Triton / QuickNode / Alchemy / public).
-                     No tx fee in payload -> gas defaults to 5000 lamports unless enriched by a slower full-tx source.
-* ``helius_tx``    - Helius enhanced ``transactionSubscribe`` (full tx + meta.fee + token balance deltas + logs).
-* ``yellowstone``  - Yellowstone Dragon's Mouth gRPC (Triton / Helius LaserStream / QuickNode / Shyft ...),
-                     full tx meta incl. fee & token balance deltas; lowest latency.
-
-Every source produces ``RawTxEnvelope``; ``MultiSourceStream`` merges, de-duplicates by signature, decodes the
-Anchor events once, enriches late-arriving tx fee metadata when ``ws_logs`` wins the race, drives the
-circuit-breaker heartbeat and reports data gaps (all sources down).
-"""
-
+"""Provider-agnostic multi-source Pump.fun event ingestion (`ws_logs`, `helius_tx`, `yellowstone`)."""
 from __future__ import annotations
-
 import asyncio
-from collections import OrderedDict
-from dataclasses import dataclass, field
-import json
+from collections import deque
+from dataclasses import field, make_dataclass
 import logging
 import re
 import time
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
-
+from typing import Any, AsyncIterator, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+import orjson
 import websockets
-
+from pump_aegis._accel_loader import accel as _accel
 from pump_aegis.chain.constants import bonding_curve_pda
-from pump_aegis.ingest.pumpfun_decoder import b58encode_32, decode_program_logs
+from pump_aegis.ingest.pumpfun_decoder import decode_program_logs
 from pump_aegis.ingest.stream_supervisor import StreamCircuitBreaker
 from pump_aegis.models import ChainEvent, EventKind
-
 log = logging.getLogger("pump_aegis.ingest")
-
 PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 _FAST_SIG_RE = re.compile(r'"signature"\s*:\s*"([1-9A-HJ-NP-Za-km-z]{64,96})"')
 _FAST_ERR_NULL_RE = re.compile(r'"err"\s*:\s*null')
+parse_logs_notification = _accel.fast_parse_ws_logs
+_b58_any = _accel.b58encode_any
+TokenBalanceEntry = make_dataclass("TokenBalanceEntry", (("mint", str), ("owner", str), ("raw_amount", int)), slots=True)
+RawTxEnvelope = _accel.RawTxEnvelope
+SourceStats = make_dataclass("SourceStats", (("name", str), ("kind", str), ("connected", bool, False), ("messages", int, 0), ("first_arrivals", int, 0), ("reconnects", int, 0), ("last_msg_mono", float, 0.0), ("last_error", str, "")))
+GapRecord = make_dataclass("GapRecord", (("started_mono", float), ("ended_mono", float, 0.0), ("started_wall", float, field(default_factory=time.time))))
 
-
-@dataclass(slots=True)
-class TokenBalanceEntry:
-    mint: str
-    owner: str
-    raw_amount: int
-
-
-@dataclass(slots=True)
-class RawTxEnvelope:
-    slot: int
-    signature: str
-    logs: List[str]
-    fee_lamports: Optional[int]
-    source: str
-    recv_mono: float
-    block_time: int = 0
-    pre_token_balances: List[TokenBalanceEntry] = field(default_factory=list)
-    post_token_balances: List[TokenBalanceEntry] = field(default_factory=list)
-
-
-@dataclass
-class SourceStats:
-    name: str
-    kind: str
-    connected: bool = False
-    messages: int = 0
-    first_arrivals: int = 0
-    reconnects: int = 0
-    last_msg_mono: float = 0.0
-    last_error: str = ""
-
+def _parse_json_token_balances(items: Any) -> List[Any]:
+    out: List[Any] = []
+    for e in items or []:
+        d = isinstance(e, dict)
+        mint, owner = str((e.get("mint") if d else getattr(e, "mint", "")) or ""), str((e.get("owner") if d else getattr(e, "owner", "")) or "")
+        ui = e.get("uiTokenAmount") if d else getattr(e, "ui_token_amount", None)
+        amt = (ui.get("amount") if isinstance(ui, dict) else getattr(ui, "amount", None)) if ui is not None else None
+        if mint and owner and amt not in (None, ""):
+            try: out.append(TokenBalanceEntry(mint, owner, int(amt)))
+            except ValueError: pass
+    return out
 
 class BaseSource:
     kind = "base"
 
     def __init__(self, name: str, commitment: str = "processed", program_ids: Sequence[str] = (PUMP_PROGRAM_ID,)) -> None:
-        self.name = name
-        self.commitment = commitment
-        self.program_ids = list(program_ids)
-        self.stats = SourceStats(name=name, kind=self.kind)
-        self.fast_dedup_fn: Optional[Callable[[str], bool]] = None
-        self._stop = False
+        self.name, self.commitment, self.program_ids = name, commitment, list(program_ids)
+        self.stats, self.fast_dedup_fn, self._stop = SourceStats(name=name, kind=self.kind), None, False
 
-    def stop(self) -> None:
-        self._stop = True
+    def stop(self) -> None: self._stop = True
 
-    async def run(self, out: "asyncio.Queue[RawTxEnvelope]") -> None:
+    async def run(self, out: "asyncio.Queue[Any]") -> None:
         backoff = 0.5
         while not self._stop:
             try:
@@ -92,9 +54,8 @@ class BaseSource:
                 backoff = 0.5
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 from pump_aegis.live_config import redact_url
-
                 self.stats.last_error = f"{type(exc).__name__}: {redact_url(str(exc))[:160]}"
                 log.warning("source %s disconnected: %s", self.name, self.stats.last_error)
             self.stats.connected = False
@@ -104,17 +65,13 @@ class BaseSource:
             await asyncio.sleep(backoff)
             backoff = min(5.0, backoff * 1.8)
 
-    async def _session(self, out: "asyncio.Queue[RawTxEnvelope]") -> None:  # pragma: no cover - abstract
-        raise NotImplementedError
+    async def _session(self, out: "asyncio.Queue[Any]") -> None: raise NotImplementedError
 
-    def _emit(self, out: "asyncio.Queue[RawTxEnvelope]", env: RawTxEnvelope) -> None:
+    def _emit(self, out: "asyncio.Queue[Any]", env: Any) -> None:
         self.stats.messages += 1
         self.stats.last_msg_mono = env.recv_mono
-        try:
-            out.put_nowait(env)
-        except asyncio.QueueFull:
-            self.stats.last_error = "queue_full_drop"
-
+        try: out.put_nowait(env)
+        except asyncio.QueueFull: self.stats.last_error = "queue_full_drop"
 
 class WsLogsSource(BaseSource):
     kind = "ws_logs"
@@ -123,66 +80,21 @@ class WsLogsSource(BaseSource):
         super().__init__(name, commitment, program_ids)
         self.ws_url = ws_url
 
-    async def _session(self, out: "asyncio.Queue[RawTxEnvelope]") -> None:
+    async def _session(self, out: "asyncio.Queue[Any]") -> None:
         async with websockets.connect(self.ws_url, ping_interval=10, ping_timeout=10, max_size=16 * 1024 * 1024) as ws:
             for i, pid in enumerate(self.program_ids):
-                await ws.send(
-                    json.dumps(
-                        {
-                            "jsonrpc": "2.0",
-                            "id": i + 1,
-                            "method": "logsSubscribe",
-                            "params": [{"mentions": [pid]}, {"commitment": self.commitment}],
-                        }
-                    )
-                )
+                await ws.send(orjson.dumps({"jsonrpc": "2.0", "id": i + 1, "method": "logsSubscribe", "params": [{"mentions": [pid]}, {"commitment": self.commitment}]}).decode())
             self.stats.connected = True
             while not self._stop:
                 raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
                 if self.fast_dedup_fn is not None:
-                    raw_s = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else raw
-                    m_sig = _FAST_SIG_RE.search(raw_s)
-                    if m_sig is not None and _FAST_ERR_NULL_RE.search(raw_s) and self.fast_dedup_fn(m_sig.group(1)):
+                    rs = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else raw
+                    if (m := _FAST_SIG_RE.search(rs)) is not None and _FAST_ERR_NULL_RE.search(rs) and self.fast_dedup_fn(m.group(1)):
                         self.stats.messages += 1
                         self.stats.last_msg_mono = time.monotonic()
                         continue
-                env = parse_logs_notification(raw, self.name)
-                if env is not None:
+                if (env := parse_logs_notification(raw, self.name)) is not None:
                     self._emit(out, env)
-
-
-def parse_logs_notification(raw: str | bytes, source: str) -> Optional[RawTxEnvelope]:
-    payload = json.loads(raw)
-    params = payload.get("params")
-    if not params:
-        return None
-    res = params.get("result", {})
-    val = res.get("value", {})
-    if val.get("err") is not None:
-        return None
-    return RawTxEnvelope(
-        slot=int(res.get("context", {}).get("slot", 0)),
-        signature=str(val.get("signature") or ""),
-        logs=list(val.get("logs") or []),
-        fee_lamports=None,
-        source=source,
-        recv_mono=time.monotonic(),
-    )
-
-
-def _parse_json_token_balances(items: Any) -> List[TokenBalanceEntry]:
-    out: List[TokenBalanceEntry] = []
-    for e in items or []:
-        mint = str(e.get("mint") or "")
-        owner = str(e.get("owner") or "")
-        amt_str = (e.get("uiTokenAmount") or {}).get("amount")
-        if mint and owner and amt_str is not None:
-            try:
-                out.append(TokenBalanceEntry(mint=mint, owner=owner, raw_amount=int(amt_str)))
-            except ValueError:
-                pass
-    return out
-
 
 class HeliusTransactionSource(BaseSource):
     kind = "helius_tx"
@@ -191,194 +103,90 @@ class HeliusTransactionSource(BaseSource):
         super().__init__(name, commitment, program_ids)
         self.ws_url = ws_url
 
-    async def _session(self, out: "asyncio.Queue[RawTxEnvelope]") -> None:
+    async def _session(self, out: "asyncio.Queue[Any]") -> None:
         async with websockets.connect(self.ws_url, ping_interval=10, ping_timeout=10, max_size=32 * 1024 * 1024) as ws:
-            await ws.send(
-                json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "transactionSubscribe",
-                        "params": [
-                            {"accountInclude": self.program_ids, "failed": False, "vote": False},
-                            {
-                                "commitment": self.commitment,
-                                "encoding": "jsonParsed",
-                                "transactionDetails": "full",
-                                "showRewards": False,
-                                "maxSupportedTransactionVersion": 1,
-                            },
-                        ],
-                    }
-                )
-            )
+            await ws.send(orjson.dumps({"jsonrpc": "2.0", "id": 1, "method": "transactionSubscribe", "params": [{"accountInclude": self.program_ids, "failed": False, "vote": False}, {"commitment": self.commitment, "encoding": "jsonParsed", "transactionDetails": "full", "showRewards": False, "maxSupportedTransactionVersion": 1}]}).decode())
             self.stats.connected = True
             while not self._stop:
-                raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
-                env = parse_helius_tx_notification(raw, self.name)
-                if env is not None:
+                if (env := parse_helius_tx_notification(await asyncio.wait_for(ws.recv(), timeout=15.0), self.name)) is not None:
                     self._emit(out, env)
 
-
-def parse_helius_tx_notification(raw: str | bytes, source: str) -> Optional[RawTxEnvelope]:
-    payload = json.loads(raw)
-    params = payload.get("params")
-    if not params:
+def parse_helius_tx_notification(raw: str | bytes, source: str) -> Optional[Any]:
+    if not (params := orjson.loads(raw).get("params")):
         return None
     res = params.get("result", {})
     tx = res.get("transaction", {})
     meta = tx.get("meta") or {}
     if meta.get("err") is not None:
         return None
-    sig = str(res.get("signature") or "")
-    if not sig:
-        sigs = (tx.get("transaction") or {}).get("signatures") or []
-        sig = str(sigs[0]) if sigs else ""
-    return RawTxEnvelope(
-        slot=int(res.get("slot", 0)),
-        signature=sig,
-        logs=list(meta.get("logMessages") or []),
-        fee_lamports=int(meta["fee"]) if meta.get("fee") is not None else None,
-        source=source,
-        recv_mono=time.monotonic(),
-        block_time=int(tx.get("blockTime") or 0),
-        pre_token_balances=_parse_json_token_balances(meta.get("preTokenBalances")),
-        post_token_balances=_parse_json_token_balances(meta.get("postTokenBalances")),
-    )
-
+    sig = str(res.get("signature") or "") or str(((tx.get("transaction") or {}).get("signatures") or [""])[0])
+    return RawTxEnvelope(int(res.get("slot", 0)), sig, list(meta.get("logMessages") or []), int(meta["fee"]) if meta.get("fee") is not None else None, source, time.monotonic(), int(tx.get("blockTime") or 0), _parse_json_token_balances(meta.get("preTokenBalances")), _parse_json_token_balances(meta.get("postTokenBalances")))
 
 class YellowstoneGrpcSource(BaseSource):
     kind = "yellowstone"
-
     _COMMITMENT = {"processed": 0, "confirmed": 1, "finalized": 2}
 
-    def __init__(
-        self,
-        name: str,
-        endpoint: str,
-        x_token: str = "",
-        commitment: str = "processed",
-        program_ids: Sequence[str] = (PUMP_PROGRAM_ID,),
-    ) -> None:
+    def __init__(self, name: str, endpoint: str, x_token: str = "", commitment: str = "processed", program_ids: Sequence[str] = (PUMP_PROGRAM_ID,)) -> None:
         super().__init__(name, commitment, program_ids)
-        self.endpoint = endpoint
-        self.x_token = x_token
+        self.endpoint, self.x_token = endpoint, x_token
 
     def _target(self) -> tuple[str, bool]:
-        ep = self.endpoint
-        secure = not ep.startswith("http://")
-        for prefix in ("https://", "http://", "grpc://", "grpcs://"):
-            if ep.startswith(prefix):
-                ep = ep[len(prefix) :]
+        ep, secure = self.endpoint, not self.endpoint.startswith("http://")
+        for pfx in ("https://", "http://", "grpc://", "grpcs://"):
+            if ep.startswith(pfx):
+                ep = ep[len(pfx):]
         ep = ep.rstrip("/")
-        if ":" not in ep:
-            ep += ":443" if secure else ":80"
-        return ep, secure
+        return (ep if ":" in ep else f"{ep}:{443 if secure else 80}"), secure
 
-    async def _session(self, out: "asyncio.Queue[RawTxEnvelope]") -> None:
-        import grpc  # local import: optional dependency
-
+    async def _session(self, out: "asyncio.Queue[Any]") -> None:
+        import grpc
         from pump_aegis.ingest.yellowstone import geyser_pb2, geyser_pb2_grpc
-
         target, secure = self._target()
-        opts = [
-            ("grpc.max_receive_message_length", 64 * 1024 * 1024),
-            ("grpc.keepalive_time_ms", 10_000),
-            ("grpc.keepalive_timeout_ms", 5_000),
-        ]
+        opts = [("grpc.max_receive_message_length", 64 * 1024 * 1024), ("grpc.keepalive_time_ms", 10_000), ("grpc.keepalive_timeout_ms", 5_000)]
         if secure:
             creds = grpc.ssl_channel_credentials()
             if self.x_token:
                 tok = self.x_token
-                call_creds = grpc.metadata_call_credentials(lambda _ctx, cb: cb((("x-token", tok),), None))
-                creds = grpc.composite_channel_credentials(creds, call_creds)
+                creds = grpc.composite_channel_credentials(creds, grpc.metadata_call_credentials(lambda _c, cb: cb((("x-token", tok),), None)))
             channel = grpc.aio.secure_channel(target, creds, options=opts)
         else:
             channel = grpc.aio.insecure_channel(target, options=opts)
-        metadata = (("x-token", self.x_token),) if (self.x_token and not secure) else None
-
         req = geyser_pb2.SubscribeRequest()
         flt = req.transactions["pump"]
-        flt.vote = False
-        flt.failed = False
+        flt.vote = flt.failed = False
         flt.account_include.extend(self.program_ids)
         req.commitment = self._COMMITMENT.get(self.commitment, 0)
-
         send_q: "asyncio.Queue[object]" = asyncio.Queue()
         await send_q.put(req)
 
-        async def _requests():  # type: ignore[no-untyped-def]
-            while True:
-                item = await send_q.get()
-                if item is None:
-                    return
-                yield item
-
+        async def _reqs():
+            while (it := await send_q.get()) is not None:
+                yield it
         try:
-            stub = geyser_pb2_grpc.GeyserStub(channel)
-            stream = stub.Subscribe(_requests(), metadata=metadata)
+            stream = geyser_pb2_grpc.GeyserStub(channel).Subscribe(_reqs(), metadata=(("x-token", self.x_token),) if (self.x_token and not secure) else None)
             self.stats.connected = True
             async for upd in stream:
                 if self._stop:
                     break
-                which = upd.WhichOneof("update_oneof")
-                if which == "ping":
+                w = upd.WhichOneof("update_oneof")
+                if w == "ping":
                     ping = geyser_pb2.SubscribeRequest()
                     ping.ping.id = 1
                     await send_q.put(ping)
                     self.stats.last_msg_mono = time.monotonic()
-                    continue
-                if which != "transaction":
-                    continue
-                env = parse_yellowstone_tx_update(upd.transaction, self.name)
-                if env is not None:
+                elif w == "transaction" and (env := parse_yellowstone_tx_update(upd.transaction, self.name)) is not None:
                     self._emit(out, env)
         finally:
             await send_q.put(None)
             await channel.close()
 
-
-def _parse_proto_token_balances(items: Any) -> List[TokenBalanceEntry]:
-    out: List[TokenBalanceEntry] = []
-    for tb in items or []:
-        mint = str(getattr(tb, "mint", "") or "")
-        owner = str(getattr(tb, "owner", "") or "")
-        ui_amt = getattr(tb, "ui_token_amount", None)
-        amt_str = getattr(ui_amt, "amount", None) if ui_amt is not None else None
-        if mint and owner and amt_str:
-            try:
-                out.append(TokenBalanceEntry(mint=mint, owner=owner, raw_amount=int(amt_str)))
-            except ValueError:
-                pass
-    return out
-
-
-def parse_yellowstone_tx_update(tx_upd, source: str) -> Optional[RawTxEnvelope]:  # type: ignore[no-untyped-def]
-    info = tx_upd.transaction
-    meta = info.meta
+def parse_yellowstone_tx_update(tx_upd: Any, source: str) -> Optional[Any]:
+    info, meta = tx_upd.transaction, tx_upd.transaction.meta
     if meta.HasField("err") and len(meta.err.err) > 0:
         return None
-    sig_bytes = bytes(info.signature)
-    return RawTxEnvelope(
-        slot=int(tx_upd.slot),
-        signature=_b58_any(sig_bytes),
-        logs=list(meta.log_messages),
-        fee_lamports=int(meta.fee),
-        source=source,
-        recv_mono=time.monotonic(),
-        pre_token_balances=_parse_proto_token_balances(getattr(meta, "pre_token_balances", None)),
-        post_token_balances=_parse_proto_token_balances(getattr(meta, "post_token_balances", None)),
-    )
+    return RawTxEnvelope(int(tx_upd.slot), _b58_any(bytes(info.signature)), list(meta.log_messages), int(meta.fee), source, time.monotonic(), 0, _parse_json_token_balances(getattr(meta, "pre_token_balances", None)), _parse_json_token_balances(getattr(meta, "post_token_balances", None)))
 
-
-def extract_stealth_spl_transfers(
-    env: RawTxEnvelope,
-    decoded_events: Sequence[ChainEvent],
-    block_time: int,
-    seq_start: int,
-    min_tokens_ui: float = 1_000_000.0,
-) -> List[ChainEvent]:
-    """Detect wallet-to-wallet SPL transfers (>= 1M UI tokens) inside full-meta envelopes (`helius_tx` / `yellowstone`)."""
+def extract_stealth_spl_transfers(env: Any, decoded_events: Sequence[ChainEvent], block_time: int, seq_start: int, min_tokens_ui: float = 1_000_000.0) -> List[ChainEvent]:
     if not env.pre_token_balances and not env.post_token_balances:
         return []
     pre_map: Dict[Tuple[str, str], int] = {}
@@ -394,234 +202,141 @@ def extract_stealth_spl_transfers(
             mints_seen.add(b.mint)
     if not mints_seen:
         return []
-
-    # Account for tokens legitimately explained by decoded TradeEvent / CreateEvent / CompleteEvent in the same tx
-    traded_wallets_by_mint: Dict[str, set[str]] = {}
-    has_migration_or_mint: set[str] = set()
+    swap_delta: Dict[Tuple[str, str], int] = {}
+    skip_mints = {ev.mint for ev in decoded_events if ev.kind in (EventKind.MINT, EventKind.TRANSFER_OR_MIGRATION)}
     for ev in decoded_events:
-        if ev.kind in (EventKind.MINT, EventKind.TRANSFER_OR_MIGRATION):
-            has_migration_or_mint.add(ev.mint)
-        elif ev.kind in (EventKind.BUY, EventKind.SELL) and ev.trader_wallet:
-            traded_wallets_by_mint.setdefault(ev.mint, set()).add(ev.trader_wallet)
-
+        if ev.kind in (EventKind.BUY, EventKind.SELL) and ev.trader_wallet:
+            ru = ev.raw_token_units or int(round(ev.token_amount_ui * 1e6))
+            swap_delta[(ev.mint, ev.trader_wallet)] = swap_delta.get((ev.mint, ev.trader_wallet), 0) + (ru if ev.kind == EventKind.BUY else -ru)
     extra: List[ChainEvent] = []
-    seq = seq_start
-    gas = int(env.fee_lamports) if env.fee_lamports is not None else 5000
-    for mint in mints_seen:
-        if mint in has_migration_or_mint:
-            continue
-        try:
-            curve_owner = str(bonding_curve_pda(mint))
-        except Exception:  # noqa: BLE001
-            curve_owner = ""
-        traded = traded_wallets_by_mint.get(mint, set())
-        senders: List[Tuple[str, float]] = []
-        receivers: List[Tuple[str, float]] = []
-        owners = {o for (m, o) in pre_map.keys() | post_map.keys() if m == mint}
-        for owner in owners:
-            if not owner or owner == curve_owner or owner in traded:
-                continue
-            delta_ui = (post_map.get((mint, owner), 0) - pre_map.get((mint, owner), 0)) / 1_000_000.0
-            if delta_ui <= -min_tokens_ui:
-                senders.append((owner, -delta_ui))
-            elif delta_ui >= min_tokens_ui:
-                receivers.append((owner, delta_ui))
+    seq, gas = seq_start, (int(env.fee_lamports) if env.fee_lamports is not None else 5000)
+    for mint in mints_seen - skip_mints:
+        try: curve_owner = str(bonding_curve_pda(mint))
+        except Exception: curve_owner = ""
+        senders, receivers = [], []
+        for (m, owner) in (pre_map.keys() | post_map.keys()):
+            if m == mint and owner and owner != curve_owner:
+                du = ((post_map.get((mint, owner), 0) - pre_map.get((mint, owner), 0)) - swap_delta.get((mint, owner), 0)) / 1e6
+                if du <= -min_tokens_ui: senders.append((owner, -du))
+                elif du >= min_tokens_ui: receivers.append((owner, du))
         if senders and receivers:
-            primary_sender = max(senders, key=lambda x: x[1])[0]
+            primary = max(senders, key=lambda x: x[1])[0]
             for rcv, amt_ui in receivers:
-                if rcv == primary_sender:
-                    continue
-                seq += 1
-                extra.append(
-                    ChainEvent(
-                        mint=mint,
-                        kind=EventKind.TRANSFER_OR_MIGRATION,
-                        slot=env.slot,
-                        block_time=block_time,
-                        seq_order=seq,
-                        tx_sig=env.signature,
-                        token_amount_ui=amt_ui,
-                        raw_token_units=int(round(amt_ui * 1_000_000.0)),
-                        trader_wallet=primary_sender,
-                        caller=primary_sender,
-                        ori_sender=primary_sender,
-                        receiver=rcv,
-                        gas_lamports=gas,
-                        source=env.source,
-                    )
-                )
+                if rcv != primary:
+                    seq += 1
+                    extra.append(ChainEvent(mint=mint, kind=EventKind.TRANSFER_OR_MIGRATION, slot=env.slot, block_time=block_time, seq_order=seq, tx_sig=env.signature, token_amount_ui=amt_ui, raw_token_units=int(round(amt_ui * 1e6)), trader_wallet=primary, caller=primary, ori_sender=primary, receiver=rcv, gas_lamports=gas, source=env.source))
     return extra
 
-
-def _b58_any(raw: bytes) -> str:
-    if len(raw) == 32:
-        return b58encode_32(raw)
-    alphabet = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-    n = int.from_bytes(raw, "big")
-    chars = bytearray()
-    while n > 0:
-        n, rem = divmod(n, 58)
-        chars.append(alphabet[rem])
-    pad = len(raw) - len(raw.lstrip(b"\x00"))
-    return (b"1" * pad + chars[::-1]).decode("ascii")
-
-
-class _SigLru:
-    """Bounded signature deduplicator tracking whether full tx metadata (`fee_lamports`) has been observed."""
-
-    def __init__(self, capacity: int) -> None:
-        self.capacity = capacity
-        self._d: "OrderedDict[str, bool]" = OrderedDict()
-
-    def check_or_record(self, sig: str, has_full_meta: bool) -> Tuple[bool, bool]:
-        """Return `(already_seen, newly_enriched_with_meta)`."""
-        if sig in self._d:
-            had_meta = self._d[sig]
-            self._d.move_to_end(sig)
-            if has_full_meta and not had_meta:
-                self._d[sig] = True
-                return True, True
-            return True, False
-        self._d[sig] = has_full_meta
-        if len(self._d) > self.capacity:
-            self._d.popitem(last=False)
-        return False, False
-
-
-@dataclass
-class GapRecord:
-    started_mono: float
-    ended_mono: float = 0.0
-    started_wall: float = field(default_factory=time.time)
-
-
 class MultiSourceStream:
-    """Race N heterogeneous sources, dedup by tx signature, decode once, and drive stream health."""
-
     def __init__(
-        self,
-        sources: Sequence[BaseSource],
-        circuit_breaker: StreamCircuitBreaker,
-        dedup_capacity: int = 50_000,
-        queue_size: int = 50_000,
-        stall_gap_sec: float = 2.0,
-        on_gap: Optional[Callable[[GapRecord], None]] = None,
+        self, sources: Sequence[BaseSource], circuit_breaker: StreamCircuitBreaker, dedup_capacity: int = 50_000,
+        queue_size: int = 50_000, stall_gap_sec: float = 2.0, on_gap: Optional[Callable[[Any], None]] = None,
         on_late_fee_events: Optional[Callable[[List[ChainEvent]], None]] = None,
     ) -> None:
         if not sources:
             raise ValueError("MultiSourceStream needs at least one source")
         self.sources = list(sources)
-        self.cb = circuit_breaker
-        self._dedup = _SigLru(dedup_capacity)
+        self._src_by_name = {s.name: s for s in self.sources}
+        self.cb, self._dedup_cap, self.stall_gap_sec = circuit_breaker, dedup_capacity, stall_gap_sec
+        self._dedup_d: Dict[str, bool] = {}
+        self._dedup_q: Deque[str] = deque()
         for s in self.sources:
             if s.kind == "ws_logs":
                 s.fast_dedup_fn = self._fast_check_ws_duplicate
-        self._queue: "asyncio.Queue[RawTxEnvelope]" = asyncio.Queue(maxsize=queue_size)
-        self.stall_gap_sec = stall_gap_sec
-        self.on_gap = on_gap
-        self.on_late_fee_events = on_late_fee_events
-        self.gaps: List[GapRecord] = []
-        self._open_gap: Optional[GapRecord] = None
-        self._last_any_msg = time.monotonic()
-        self.decoded_events = 0
-        self.duplicate_txs = 0
+        self._queue: "asyncio.Queue[Any]" = asyncio.Queue(maxsize=queue_size)
+        self.on_gap, self.on_late_fee_events = on_gap, on_late_fee_events
+        self.gaps: List[Any] = []
+        self._open_gap: Optional[Any] = None
         self.late_fee_enrichments = 0
-        self._seq = 0
         self._tasks: List[asyncio.Task] = []
         self._stop = False
+        self._ingestor = _accel.StreamIngestor(self._dedup_d, self._dedup_q, {s.name: s.stats for s in self.sources}, self.cb, self._ingest_slow, dedup_capacity, float(stall_gap_sec), bool(self.cb._custom_clock))
+        self.ingest_envelope = self._ingestor
+
+    @property
+    def decoded_events(self) -> int: return int(self._ingestor.decoded_events)
+    @decoded_events.setter
+    def decoded_events(self, v: int) -> None: self._ingestor.decoded_events = int(v)
+    @property
+    def duplicate_txs(self) -> int: return int(self._ingestor.duplicate_txs)
+    @duplicate_txs.setter
+    def duplicate_txs(self, v: int) -> None: self._ingestor.duplicate_txs = int(v)
+    @property
+    def _last_any_msg(self) -> float: return float(self._ingestor.last_any_msg)
+    @_last_any_msg.setter
+    def _last_any_msg(self, v: float) -> None: self._ingestor.last_any_msg = float(v)
 
     def stop(self) -> None:
         self._stop = True
-        for s in self.sources:
-            s.stop()
-        for t in self._tasks:
-            t.cancel()
+        for s in self.sources: s.stop()
+        for t in self._tasks: t.cancel()
 
     def snapshot(self) -> Dict[str, object]:
-        return {
-            "sources": [vars(s.stats) for s in self.sources],
-            "decoded_events": self.decoded_events,
-            "duplicate_txs": self.duplicate_txs,
-            "late_fee_enrichments": self.late_fee_enrichments,
-            "gaps": len(self.gaps),
-            "in_gap": self._open_gap is not None,
-            "queue_depth": self._queue.qsize(),
-        }
+        return {"sources": [vars(s.stats) for s in self.sources], "decoded_events": self.decoded_events, "duplicate_txs": self.duplicate_txs, "late_fee_enrichments": self.late_fee_enrichments, "gaps": len(self.gaps), "in_gap": self._open_gap is not None, "queue_depth": self._queue.qsize()}
+
+    def _close_gap(self, gap: Any, ended_mono: float) -> None:
+        gap.ended_mono = ended_mono
+        self.gaps.append(gap)
+        self._open_gap = None
+        self._ingestor.custom_clock = bool(self.cb._custom_clock)
+        if self.on_gap is not None:
+            self.on_gap(gap)
 
     def _check_gap(self, now: float) -> None:
-        silent = (now - self._last_any_msg) > self.stall_gap_sec
+        silent = (now - self._ingestor.last_any_msg) > self.stall_gap_sec
         if silent and self._open_gap is None:
-            self._open_gap = GapRecord(started_mono=self._last_any_msg)
+            self._open_gap, self._ingestor.custom_clock = GapRecord(started_mono=self._ingestor.last_any_msg), True
             self.cb.mark_disconnected()
         elif not silent and self._open_gap is not None:
-            self._open_gap.ended_mono = now
-            self.gaps.append(self._open_gap)
-            gap = self._open_gap
-            self._open_gap = None
-            if self.on_gap is not None:
-                self.on_gap(gap)
+            self._close_gap(self._open_gap, now)
+
+    def _touch_msg(self, now: float) -> None:
+        if self._open_gap is not None:
+            self._close_gap(self._open_gap, now)
+        elif self._ingestor.has_msg and (now - self._ingestor.last_any_msg) > self.stall_gap_sec:
+            self.cb.mark_disconnected()
+            self._close_gap(GapRecord(started_mono=self._ingestor.last_any_msg), now)
+        self._ingestor.has_msg, self._ingestor.last_any_msg = True, now
+        self.cb.record_heartbeat()
 
     def _fast_check_ws_duplicate(self, sig: str) -> bool:
-        """Short-circuit duplicate `ws_logs` JSON payloads before full `json.loads` & queue allocation."""
-        if sig in self._dedup._d:
-            self.duplicate_txs += 1
-            now = time.monotonic()
-            self._last_any_msg = now
-            self.cb.record_heartbeat()
+        if sig in self._dedup_d:
+            self._ingestor.duplicate_txs += 1
+            self._touch_msg(time.monotonic())
             return True
         return False
 
-    def ingest_envelope(self, env: RawTxEnvelope) -> List[ChainEvent]:
-        """Synchronous dedup + decode (exposed for tests and replays of captured envelopes)."""
-        now = env.recv_mono or time.monotonic()
-        self._last_any_msg = now
-        self.cb.record_heartbeat()
-        self._check_gap(now)
-        has_full_meta = (env.fee_lamports is not None) or bool(env.pre_token_balances or env.post_token_balances)
-        btime = env.block_time or int(time.time())
-
-        if env.signature:
-            seen, newly_enriched = self._dedup.check_or_record(env.signature, has_full_meta)
-            if seen:
-                self.duplicate_txs += 1
-                if newly_enriched:
+    def _ingest_slow(self, env: Any) -> List[ChainEvent]:
+        self._touch_msg(env.recv_mono or time.monotonic())
+        has_bal = bool(env.pre_token_balances or env.post_token_balances)
+        has_full = (env.fee_lamports is not None) or has_bal
+        btime, sig, seq, logs = env.block_time or int(time.time()), env.signature, int(self._ingestor.seq), env.logs
+        if sig:
+            if (had := self._dedup_d.get(sig)) is not None:
+                self._ingestor.duplicate_txs += 1
+                if has_full and not had:
+                    self._dedup_d[sig] = True
                     self.late_fee_enrichments += 1
-                    decoded_late = decode_program_logs(
-                        env.logs,
-                        slot=env.slot,
-                        tx_sig=env.signature,
-                        gas_lamports=env.fee_lamports,
-                        fallback_block_time=btime,
-                        seq_start=self._seq,
-                        source=env.source,
-                    )
-                    if env.fee_lamports is not None and self.on_late_fee_events is not None and decoded_late:
-                        self.on_late_fee_events(decoded_late)
-                    extra_spl = extract_stealth_spl_transfers(env, decoded_late, btime, self._seq + len(env.logs))
-                    if extra_spl:
-                        self._seq += len(env.logs) + len(extra_spl) + 1
-                        self.decoded_events += len(extra_spl)
-                        return extra_spl
+                    dl = decode_program_logs(logs, slot=env.slot, tx_sig=sig, gas_lamports=env.fee_lamports, fallback_block_time=btime, seq_start=seq, source=env.source)
+                    if env.fee_lamports is not None and self.on_late_fee_events is not None and dl:
+                        self.on_late_fee_events(dl)
+                    if has_bal and (extra := extract_stealth_spl_transfers(env, dl, btime, seq + len(logs))):
+                        self._ingestor.seq = seq + len(logs) + len(extra) + 1
+                        self._ingestor.decoded_events += len(extra)
+                        return extra
                 return []
-
-        for s in self.sources:
-            if s.name == env.source:
-                s.stats.first_arrivals += 1
-                break
-        events = decode_program_logs(
-            env.logs,
-            slot=env.slot,
-            tx_sig=env.signature,
-            gas_lamports=env.fee_lamports,
-            fallback_block_time=btime,
-            seq_start=self._seq,
-            source=env.source,
-        )
-        extra_spl = extract_stealth_spl_transfers(env, events, btime, self._seq + len(env.logs))
-        if extra_spl:
-            events.extend(extra_spl)
-        self._seq += len(env.logs) + len(extra_spl) + 1
-        self.decoded_events += len(events)
+            self._dedup_d[sig] = has_full
+            self._dedup_q.append(sig)
+            if len(self._dedup_q) > self._dedup_cap:
+                self._dedup_d.pop(self._dedup_q.popleft(), None)
+        if (src_obj := self._src_by_name.get(env.source)) is not None:
+            src_obj.stats.first_arrivals += 1
+        events = decode_program_logs(logs, slot=env.slot, tx_sig=sig, gas_lamports=env.fee_lamports, fallback_block_time=btime, seq_start=seq, source=env.source)
+        if has_bal and (extra := extract_stealth_spl_transfers(env, events, btime, seq + len(logs))):
+            events.extend(extra)
+            seq += len(extra)
+        self._ingestor.seq = seq + len(logs) + 1
+        self._ingestor.decoded_events += len(events)
         return events
 
     async def events(self) -> AsyncIterator[ChainEvent]:
@@ -629,34 +344,23 @@ class MultiSourceStream:
         self._tasks = [loop.create_task(s.run(self._queue)) for s in self.sources]
         try:
             while not self._stop:
-                try:
-                    env = await asyncio.wait_for(self._queue.get(), timeout=0.5)
+                try: env = await asyncio.wait_for(self._queue.get(), timeout=0.5)
                 except asyncio.TimeoutError:
                     self._check_gap(time.monotonic())
                     continue
-                for ev in self.ingest_envelope(env):
+                for ev in self._ingestor(env):
                     yield ev
         finally:
             self.stop()
 
-
 def build_sources_from_config(stream_cfgs: Sequence[dict], commitment: str) -> List[BaseSource]:
     out: List[BaseSource] = []
     for sc in stream_cfgs:
-        if not sc.get("enabled", True):
+        if not sc.get("enabled", True) or not sc.get("url"):
             continue
-        kind = sc.get("kind", "ws_logs")
-        name = sc.get("name", kind)
-        url = sc.get("url", "")
-        if not url:
-            continue
-        cm = sc.get("commitment", commitment)
-        if kind == "ws_logs":
-            out.append(WsLogsSource(name, url, cm))
-        elif kind == "helius_tx":
-            out.append(HeliusTransactionSource(name, url, cm))
-        elif kind == "yellowstone":
-            out.append(YellowstoneGrpcSource(name, url, sc.get("x_token", ""), cm))
-        else:
-            raise ValueError(f"unknown stream source kind: {kind}")
+        kind, name, url, cm = sc.get("kind", "ws_logs"), sc.get("name", sc.get("kind", "ws_logs")), sc["url"], sc.get("commitment", commitment)
+        if kind == "ws_logs": out.append(WsLogsSource(name, url, cm))
+        elif kind == "helius_tx": out.append(HeliusTransactionSource(name, url, cm))
+        elif kind == "yellowstone": out.append(YellowstoneGrpcSource(name, url, sc.get("x_token", ""), cm))
+        else: raise ValueError(f"unknown stream source kind: {kind}")
     return out

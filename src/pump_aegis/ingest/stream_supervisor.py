@@ -3,156 +3,56 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-import json
+from dataclasses import make_dataclass
 import time
-from typing import AsyncIterator, Callable, Optional
+from typing import AsyncIterator
 
+import orjson
 import websockets
 
+from pump_aegis._accel_loader import accel as _accel
 from pump_aegis.config import StrategyConfig
-from pump_aegis.ingest.pumpfun_decoder import decode_program_logs
-from pump_aegis.models import ChainEvent
+from pump_aegis.models import ChainEvent, EventKind
 
-
-@dataclass(slots=True)
-class StreamHealthSnapshot:
-    connected: bool
-    heartbeat_lag_ms: float
-    entries_halted_by_circuit_breaker: bool
-    fallback_rpc_exit_active: bool
-    reconnect_count: int
-    decoded_events_count: int
-
-
-class StreamCircuitBreaker:
-    """Acceptance Redline #3: Stream Lag Circuit Breaker (> 1,500ms).
-
-    When Geyser / WebSocket heartbeat lag exceeds `heartbeat_circuit_breaker_ms` (1,500ms):
-      1. Immediately halts ALL new entries (`S1 / S2 / S3` suspended).
-      2. Switches `ExitMonitor` to `fallback_rpc_exit_active = True` so active positions
-         continue executing stop-losses and emergency exits via backup HTTP RPC.
-    """
-
-    def __init__(self, max_lag_ms: int = 1500, clock_ms_fn: Optional[Callable[[], float]] = None) -> None:
-        self.max_lag_ms = max_lag_ms
-        self._clock_ms = clock_ms_fn or (lambda: time.monotonic() * 1000.0)
-        now = self._clock_ms()
-        self._last_heartbeat_ms: float = now
-        self.connected: bool = True
-        self.reconnect_count: int = 0
-        self.decoded_events_count: int = 0
-
-    def record_heartbeat(self, at_ms: Optional[float] = None) -> None:
-        self._last_heartbeat_ms = at_ms if at_ms is not None else self._clock_ms()
-        self.connected = True
-
-    def mark_disconnected(self) -> None:
-        self.connected = False
-        self.reconnect_count += 1
-
-    def current_lag_ms(self, now_ms: Optional[float] = None) -> float:
-        cur = now_ms if now_ms is not None else self._clock_ms()
-        return max(0.0, cur - self._last_heartbeat_ms)
-
-    def can_open_new_positions(self, now_ms: Optional[float] = None) -> bool:
-        if not self.connected:
-            return False
-        return self.current_lag_ms(now_ms) <= float(self.max_lag_ms)
-
-    def should_use_fallback_rpc_for_exits(self, now_ms: Optional[float] = None) -> bool:
-        return not self.can_open_new_positions(now_ms)
-
-    def snapshot(self, now_ms: Optional[float] = None) -> StreamHealthSnapshot:
-        lag = self.current_lag_ms(now_ms)
-        halted = (not self.connected) or (lag > float(self.max_lag_ms))
-        return StreamHealthSnapshot(
-            connected=self.connected,
-            heartbeat_lag_ms=round(lag, 2),
-            entries_halted_by_circuit_breaker=halted,
-            fallback_rpc_exit_active=halted,
-            reconnect_count=self.reconnect_count,
-            decoded_events_count=self.decoded_events_count,
-        )
+StreamHealthSnapshot = make_dataclass("StreamHealthSnapshot", (
+    ("connected", bool), ("heartbeat_lag_ms", float), ("entries_halted_by_circuit_breaker", bool),
+    ("fallback_rpc_exit_active", bool), ("reconnect_count", int), ("decoded_events_count", int),
+), slots=True)
+_accel.bind_enums(EventKind, StreamHealthSnapshot)
+StreamCircuitBreaker = _accel.StreamCircuitBreaker
 
 
 class SolanaPumpWsStream:
-    """Real-time Solana `logsSubscribe` client for `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` with auto-reconnect."""
+    def __init__(self, ws_url: str, cfg: StrategyConfig, circuit_breaker: StreamCircuitBreaker) -> None:
+        self.ws_url, self.cfg, self.cb, self._stop = ws_url, cfg, circuit_breaker, False
 
-    def __init__(
-        self,
-        ws_url: str,
-        cfg: StrategyConfig,
-        circuit_breaker: StreamCircuitBreaker,
-    ) -> None:
-        self.ws_url = ws_url
-        self.cfg = cfg
-        self.cb = circuit_breaker
-        self._stop = False
-
-    def stop(self) -> None:
-        self._stop = True
+    def stop(self) -> None: self._stop = True
 
     async def stream_events(self) -> AsyncIterator[ChainEvent]:
-        backoff = 0.5
-        seq = 0
-        sub_req = json.dumps(
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "logsSubscribe",
-                "params": [
-                    {"mentions": [self.cfg.protocol.pumpfun_program_id]},
-                    {"commitment": "processed"},
-                ],
-            }
-        )
+        backoff, seq, pid = 0.5, 0, self.cfg.protocol.pumpfun_program_id
+        sub = orjson.dumps({"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe", "params": [{"mentions": [pid]}, {"commitment": "processed"}]}).decode()
         while not self._stop:
             try:
-                async with websockets.connect(
-                    self.ws_url,
-                    ping_interval=5,
-                    ping_timeout=5,
-                    max_size=8 * 1024 * 1024,
-                ) as ws:
-                    await ws.send(sub_req)
+                async with websockets.connect(self.ws_url, ping_interval=5, ping_timeout=5, max_size=8 * 1024 * 1024) as ws:
+                    await ws.send(sub)
                     self.cb.record_heartbeat()
                     backoff = 0.5
                     while not self._stop:
-                        raw_msg = await asyncio.wait_for(ws.recv(), timeout=1.2)
+                        raw = await asyncio.wait_for(ws.recv(), timeout=1.2)
                         self.cb.record_heartbeat()
-                        payload = json.loads(raw_msg)
-                        params = payload.get("params")
-                        if not params:
-                            continue
-                        res = params.get("result", {})
-                        slot = int(res.get("context", {}).get("slot", 0))
-                        val = res.get("value", {})
-                        if val.get("err") is not None:
-                            continue
-                        sig = str(val.get("signature") or "")
-                        logs = val.get("logs") or []
-                        now_ts = int(time.time())
-                        decoded = decode_program_logs(
-                            logs,
-                            slot=slot,
-                            tx_sig=sig,
-                            fallback_block_time=now_ts,
-                            seq_start=seq,
-                            source="ws_logs",
-                            expected_program_id=self.cfg.protocol.pumpfun_program_id,
-                        )
-                        if decoded:
-                            seq += len(decoded)
-                            self.cb.decoded_events_count += len(decoded)
-                            for ev in decoded:
+                        if (env := _accel.fast_parse_ws_logs(raw, "ws_logs")) is not None and env._predecoded:
+                            now_ts = int(time.time())
+                            for ev in env._predecoded:
+                                if ev.block_time <= 0:
+                                    ev.block_time = now_ts
+                                ev.seq_order += seq
                                 yield ev
+                            seq += len(env._predecoded)
+                            self.cb.decoded_events_count += len(env._predecoded)
             except asyncio.TimeoutError:
-                # Trigger circuit breaker check naturally if silent >1.5s
                 continue
             except Exception:
                 self.cb.mark_disconnected()
-                if self._stop:
-                    break
-                await asyncio.sleep(backoff)
-                backoff = min(5.0, backoff * 1.8)
+                if not self._stop:
+                    await asyncio.sleep(backoff)
+                    backoff = min(5.0, backoff * 1.8)

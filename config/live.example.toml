@@ -131,9 +131,15 @@ url = "${HELIUS_SENDER_URL}"
 buy_tip_lamports = 100_000
 sell_tip_lamports = 100_000
 min_tip_per_sender_lamports = 100_000
+# Zero-cost Jito public tip_floor (P50/P75/P95) x Signal-EV dynamic pricing & HTTP/2 0-RTT keep-alive heartbeat:
+dynamic_tip_enabled = true
+tip_floor_url = "https://bundles.jito.wtf/api/v1/bundles/tip_floor"
+tip_floor_refresh_sec = 10.0
+min_dynamic_tip_lamports = 25_000
+keepalive_interval_sec = 15.0
 # Isolate tipped normal orders to private Jito/Helius senders (no public RPC sandwich leak); urgent exits still fan out.
 private_sender_only = true
-# Urgent SL / 0ms insider front-run keeps high 5x tip (500k lamports) uncapped by max_tip_bps_of_order
+# Urgent SL / 0ms insider front-run keeps high 5x tip (or live Jito P95 floor) uncapped by max_tip_bps_of_order
 urgent_tip_multiplier = 5.0
 # Non-urgent tip cap in bps of order notional (150 bps = 1.5% max per leg; urgent SL/emergency uncapped)
 max_tip_bps_of_order = 150
@@ -158,14 +164,19 @@ reject_cashback_coins = true
 reject_mayhem_coins = true
 unwrap_wsol_after_amm_sell = true
 allow_gpa_pool_fallback = false
+# Pre-warm PumpSwap canonical pool at 95% curve & blind-derive deterministic vault ATAs on 0ms graduation:
+amm_prewarm_curve_pct = 95.0
+blind_derive_amm_fallback = true
 moonbag_poll_sec = 1.0
 max_sell_attempts = 6
 wallet_balance_refresh_sec = 10.0
 ghost_reconcile_interval_sec = 15.0
 ghost_auto_flatten = true
 ghost_post_expire_check_sec = 8.0
-# Zero-cost pre-buy Gate L2 & concentration check via free `getTokenLargestAccounts` (replaces paid gRPC for L2)
+# Zero-cost pre-buy Gate L2 check: 0ms in-memory bypass when genesis ledger closes within 0.5%, RPC fallback otherwise
 pre_buy_holder_check = true
+pre_buy_closed_ledger_bypass = true
+pre_buy_ledger_tol_pct = 0.5
 pre_buy_max_top10_pct = 45.0
 pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
