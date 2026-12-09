@@ -85,12 +85,15 @@ def test_task1_live_example_defaults_aligned_with_strategy(tmp_path: Path, monke
 
     cfg = load_live_config(REPO / "config" / "live.example.toml", dotenv_path=tmp_path / "none.env")
 
-    assert cfg.execution.cohort_exit_enabled is False
-    assert cfg.execution.live_s1_s2_curve_min_pct == 34.0
+    assert cfg.execution.cohort_exit_enabled is True
+    assert cfg.execution.cohort_min_whale_sol == 3.0
+    assert cfg.execution.cohort_min_whale_supply_pct == 1.5
+    assert cfg.execution.live_s1_s2_curve_min_pct == 42.0
     assert cfg.execution.live_s1_s2_curve_max_pct == 78.0
     assert cfg.execution.max_entry_chase_pct == 0.10
     assert cfg.execution.max_negative_buy_slippage_pct == 0.0
     assert cfg.execution.pre_buy_holder_check is True
+    assert cfg.execution.pre_buy_holder_check_async_post_fill is True
     assert cfg.execution.reject_cashback_coins is True
     assert cfg.execution.reject_mayhem_coins is True
     assert cfg.execution.max_allowed_fee_bps == 250

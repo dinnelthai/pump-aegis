@@ -153,17 +153,21 @@ class LiveTrader(TraderMixin):
             st_q = self._states.get(mint)
             if ecfg.max_negative_buy_slippage_pct > 0 and st_q is not None and st_q.last_price_sol_per_m > 0 and pos.signal_price_sol_per_m > 0 and st_q.last_price_sol_per_m < pos.signal_price_sol_per_m * (1.0 - ecfg.max_negative_buy_slippage_pct):
                 return self._cancel_buy(pos, f"BUY_CANCELLED_MOMENTUM_BROKEN ({((st_q.last_price_sol_per_m / pos.signal_price_sol_per_m) - 1.0) * 100.0:.2f}%)")
+            async_post_hchk = False
             if ecfg.pre_buy_holder_check and not self.executor.simulate_only and hasattr(self.executor, "check_pre_buy_holder_safety"):
                 closed_l2 = bool(getattr(ecfg, "pre_buy_closed_ledger_bypass", True) and st_q is not None and st_q.is_ledger_closed(float(getattr(ecfg, "pre_buy_ledger_tol_pct", 0.5))))
-                h_coro = self.executor.check_pre_buy_holder_safety(mint, tp, observed_buyer_ui=st_q.wallet_cum_bought_tokens if st_q is not None else None, has_genesis=bool(st_q.has_genesis_mint) if st_q is not None else False, max_top10_pct=ecfg.pre_buy_max_top10_pct, stealth_min_pct=ecfg.pre_buy_stealth_min_pct, timeout_sec=ecfg.pre_buy_holder_check_timeout_sec, net_holdings_ui=st_q.wallet_net_tokens if st_q is not None else None, ledger_closed=closed_l2)
-                if not closed_l2 and hasattr(self.executor, "blockhash"):
-                    (ok_h, rsn_h, h_stats), _ = await asyncio.gather(h_coro, self.executor.blockhash.get(), return_exceptions=False)
+                if getattr(ecfg, "pre_buy_holder_check_async_post_fill", False) and not closed_l2:
+                    async_post_hchk = True
                 else:
-                    ok_h, rsn_h, h_stats = await h_coro
-                if h_stats.get("bypass_rpc"): self.l2_rpc_bypasses += 1
-                if not ok_h:
-                    self.store.record_risk_event("PRE_BUY_HOLDER_BLOCKED", f"{rsn_h} {h_stats}", mint)
-                    return self._cancel_buy(pos, rsn_h)
+                    h_coro = self.executor.check_pre_buy_holder_safety(mint, tp, observed_buyer_ui=st_q.wallet_cum_bought_tokens if st_q is not None else None, has_genesis=bool(st_q.has_genesis_mint) if st_q is not None else False, max_top10_pct=ecfg.pre_buy_max_top10_pct, stealth_min_pct=ecfg.pre_buy_stealth_min_pct, timeout_sec=ecfg.pre_buy_holder_check_timeout_sec, net_holdings_ui=st_q.wallet_net_tokens if st_q is not None else None, ledger_closed=closed_l2)
+                    if not closed_l2 and hasattr(self.executor, "blockhash"):
+                        (ok_h, rsn_h, h_stats), _ = await asyncio.gather(h_coro, self.executor.blockhash.get(), return_exceptions=False)
+                    else:
+                        ok_h, rsn_h, h_stats = await h_coro
+                    if h_stats.get("bypass_rpc"): self.l2_rpc_bypasses += 1
+                    if not ok_h:
+                        self.store.record_risk_event("PRE_BUY_HOLDER_BLOCKED", f"{rsn_h} {h_stats}", mint)
+                        return self._cancel_buy(pos, rsn_h)
             spend = int(round(pos.order_sol * 1e9))
             min_tokens = max(1, int(quote_tokens_out_for_sol_in(spend, st_q.last_v_sol_lamports, st_q.last_v_tok_raw, fee_bps) * max(0.0, 1.0 - pos.max_buy_slippage_pct))) if (st_q is not None and st_q.last_v_sol_lamports > 0 and st_q.last_v_tok_raw > 0) else min_tokens_out_for_max_price(spend, pos.signal_price_sol_per_m * (1.0 + pos.max_buy_slippage_pct), fee_bps)
             ev_bps = _BRANCH_EV_BPS.get(pos.branch) or _BRANCH_EV_BPS.get(pos.structure, 250)
@@ -186,14 +190,17 @@ class LiveTrader(TraderMixin):
             price = res.price_sol_per_m if res.price_sol_per_m > 0 else (cost / 1e9) / (tokens / 1e6) * 1e6
             pos.held_token_raw, pos.cost_lamports = int(tokens), int(cost)
             fill_slot, fill_ts = res.slot or pos.signal_slot, res.block_time or int(time.time())
-            self.exit_machine.confirm_buy_fill(pos, fill_slot=fill_slot, fill_ts=fill_ts, fill_price_sol_per_m=price)
-            if (st_snap := self._states.get(mint)) is not None:
-                pos.anchor_cohort_init = st_snap.snapshot_anchor_cohort(min_whale_sol=ecfg.cohort_min_whale_sol)
+            st_snap = self._states.get(mint)
+            self.exit_machine.confirm_buy_fill(pos, fill_slot=fill_slot, fill_ts=fill_ts, fill_price_sol_per_m=price, entry_s01_sold_tokens=getattr(st_snap, "s01_sold_tokens", 0.0) if st_snap is not None else 0.0)
+            if st_snap is not None:
+                pos.anchor_cohort_init = st_snap.snapshot_anchor_cohort(min_whale_sol=ecfg.cohort_min_whale_sol, min_supply_pct=float(getattr(ecfg, "cohort_min_whale_supply_pct", 0.0)))
                 if st_snap.curve_pct >= float(getattr(ecfg, "amm_prewarm_curve_pct", 95.0)) and hasattr(self.executor, "trigger_amm_prewarm"):
                     self.executor.trigger_amm_prewarm(mint, tp)
             if self._scope_guard is not None:
                 self._scope_guard.protect_mint(mint)
             self.active_positions[mint] = pos
+            if async_post_hchk:
+                self._spawn(self._post_fill_holder_check(mint, tp, dict(st_snap.wallet_cum_bought_tokens) if st_snap is not None else None, bool(st_snap.has_genesis_mint) if st_snap is not None else False, dict(st_snap.wallet_net_tokens) if st_snap is not None else None), f"post-hchk:{mint[:8]}")
             if self.audit is not None:
                 slip_pct = ((price / pos.signal_price_sol_per_m) - 1.0) * 100.0 if pos.signal_price_sol_per_m > 0 else 0.0
                 self.audit.record_decision("BUY_FILLED", mint=mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=round(cost / 1e9, 6), fill_slot=fill_slot, slot_lag=max(0, fill_slot - pos.signal_slot), signal_price=pos.signal_price_sol_per_m, fill_price=price, entry_slippage_pct=round(slip_pct, 2), latency_ms=round(res.latency_ms, 1), sig=res.sig)
@@ -214,6 +221,23 @@ class LiveTrader(TraderMixin):
         finally:
             self._pending_buys.pop(mint, None)
             self._pending_emergency_notes.pop(mint, None)
+    async def _post_fill_holder_check(self, mint: str, token_program: str, observed_buyer_ui: Optional[Dict[str, float]], has_genesis: bool, net_holdings_ui: Optional[Dict[str, float]]) -> None:
+        ecfg = self.live_cfg.execution
+        try:
+            ok_h, rsn_h, h_stats = await self.executor.check_pre_buy_holder_safety(mint, token_program, observed_buyer_ui=observed_buyer_ui, has_genesis=has_genesis, max_top10_pct=ecfg.pre_buy_max_top10_pct, stealth_min_pct=ecfg.pre_buy_stealth_min_pct, timeout_sec=ecfg.pre_buy_holder_check_timeout_sec, net_holdings_ui=net_holdings_ui, ledger_closed=False)
+        except Exception as exc:
+            log.warning("post-fill holder check failed for %s: %s", mint[:8], exc)
+            return
+        if ok_h:
+            return
+        self.store.record_risk_event("POST_FILL_HOLDER_VIOLATION", f"{rsn_h} {h_stats}", mint)
+        if self.audit is not None:
+            self.audit.record_decision("POST_FILL_HOLDER_VIOLATION", mint=mint, reason=rsn_h, stats=h_stats)
+        if (pos := self.active_positions.get(mint)) is not None and pos.pending_exit is None and mint not in self._sell_inflight:
+            st_cur = self._states.get(mint)
+            cur_p = st_cur.last_price_sol_per_m if (st_cur is not None and st_cur.last_price_sol_per_m > 0) else pos.fill_price_sol_per_m
+            self.exit_machine._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, st_cur.last_event_slot if st_cur is not None else pos.fill_slot, st_cur.last_event_ts if st_cur is not None else int(time.time()), cur_p, True, f"Post-fill holder violation: {rsn_h}")
+            self._spawn(self._run_sell(pos), f"sell:{mint[:8]}")
     def _cancel_buy(self, pos: PositionRecord, reason: str, error: bool = False) -> None:
         pos.state, pos.exit_reason, pos.last_error = PositionLifecycleState.IDLE, reason, (reason if error else "")
         if not pos.buy_sig and hasattr(self.risk, "rollback_entry"):

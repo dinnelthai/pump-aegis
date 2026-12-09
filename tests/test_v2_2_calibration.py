@@ -752,14 +752,14 @@ def test_v2_3_profit_enhancements_ratchet_partial_tp_and_copycat_guard() -> None
     ev_eval = SpecialStructureEvaluator(cfg)
     exit_sm = ExitStateMachine(cfg)
 
-    # 1. +18% -> +3% Breakeven Ratchet prevents +21% winner from riding back down to -15% SL
+    # 1. +24% -> +9% Breakeven Ratchet prevents +25% winner from riding back down to -15% SL
     mint_be = "Breakeven1111111111111111111111111111111pump"
     st_be = TokenLiveState(mint_be, cfg, rep)
     pos_be = exit_sm.create_pending_position(_card(mint_be, 0.100), order_sol=0.12)
     exit_sm.confirm_buy_fill(pos_be, fill_slot=10, fill_ts=100, fill_price_sol_per_m=0.100)
-    st_be.last_price_sol_per_m = 0.121  # +21% MFE (>= +18%, < +25%)
+    st_be.last_price_sol_per_m = 0.125  # +25% MFE (>= +24% arm threshold)
     assert exit_sm.evaluate_tick(pos_be, st_be, TickUpdateResult(is_valid_inner_swap=True), 12, 102) is None
-    st_be.last_price_sol_per_m = 0.1025  # Pullback to +2.5% (<= +3.0% ratchet floor) -> exits cleanly in green!
+    st_be.last_price_sol_per_m = 0.1085  # Pullback to +8.5% (<= +9.0% ratchet floor) -> exits cleanly in green!
     inst_be = exit_sm.evaluate_tick(pos_be, st_be, TickUpdateResult(is_valid_inner_swap=True), 14, 105)
     assert inst_be is not None and inst_be.reason == PositionLifecycleState.EXIT_ALL_TRAIL and "Breakeven ratchet" in inst_be.note
 

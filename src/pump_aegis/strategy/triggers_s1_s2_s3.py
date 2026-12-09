@@ -16,12 +16,22 @@ _NORM_SYM_RE = re.compile(r"[^A-Z0-9\u4e00-\u9fff]+")
 
 
 class SpecialStructureEvaluator:
-    def __init__(self, cfg: StrategyConfig, circuit_breaker: StreamCircuitBreaker | None = None, telemetry: GateTelemetry | None = None, max_tracked_mints: int = 30_000) -> None:
+    def __init__(self, cfg: StrategyConfig, circuit_breaker: StreamCircuitBreaker | None = None, telemetry: GateTelemetry | None = None, max_tracked_mints: int = 30_000, live_s1_s2_curve_min_pct: float = 0.0, live_s1_s2_curve_max_pct: float = 100.0) -> None:
         self.cfg, self.circuit_breaker, self.telemetry = cfg, circuit_breaker, (telemetry or GateTelemetry())
         self.max_tracked_mints = max(1_000, int(max_tracked_mints))
+        self.live_s1_s2_curve_min_pct = float(live_s1_s2_curve_min_pct)
+        self.live_s1_s2_curve_max_pct = float(live_s1_s2_curve_max_pct)
         self._bot_entered_mints: "OrderedDict[str, None]" = OrderedDict()
         self._recent_bot_symbols: "OrderedDict[str, Tuple[str, int]]" = OrderedDict()
+        self._s2_v_mints: "OrderedDict[str, None]" = OrderedDict()
+        self._s2_b_mints: "OrderedDict[str, None]" = OrderedDict()
         self._signal_seq = 0
+
+    def _mark_s2_branch(self, store: "OrderedDict[str, None]", mint: str) -> None:
+        store[mint] = None
+        store.move_to_end(mint)
+        while len(store) > self.max_tracked_mints:
+            store.popitem(last=False)
 
     def has_bot_entered(self, mint: str) -> bool: return mint in self._bot_entered_mints
 
@@ -45,9 +55,11 @@ class SpecialStructureEvaluator:
             return []
         emitted: List[SignalCard] = []
         cp, price, vwap, elapsed, swap_idx = state.curve_pct, state.last_price_sol_per_m, state.live_vwap_sol_per_m, state.elapsed_sec(ev.block_time), max(0, state.valid_swap_count - 1)
+        eff_cmin, eff_cmax = self.live_s1_s2_curve_min_pct, self.live_s1_s2_curve_max_pct
 
         s1 = self.cfg.s1
-        if s1.enabled and "S1" not in state.triggered_structures and state.valid_swap_count >= s1.min_valid_swaps and s1.curve_pct_min <= cp <= s1.curve_pct_max and (not s1.require_above_vwap or price >= vwap):
+        s1_cmin, s1_cmax = max(s1.curve_pct_min, eff_cmin), min(s1.curve_pct_max, eff_cmax)
+        if s1.enabled and "S1" not in state.triggered_structures and state.valid_swap_count >= s1.min_valid_swaps and s1_cmin <= cp <= s1_cmax and (not s1.require_above_vwap or price >= vwap):
             v1 = evaluate_lethal_gates(state, self.cfg, s1.min_buyer_dispersion, None if state.triggered_structures else self.telemetry)
             if v1.passed and state.u10s_buyers >= s1.min_u10s_buyers and state.net10s_sol >= s1.min_net10s_sol and state.buy_sell_ratio_10s >= s1.min_buy_sell_ratio_10s:
                 ba = state.has_genesis_mint and (s1.branch_a_wait_sec_min <= elapsed <= s1.branch_a_wait_sec_max) and len(state.s01_holdings) >= s1.branch_a_min_s01_wallets and (s1.branch_a_supply_pct_min <= state.s01_supply_pct <= s1.branch_a_supply_pct_max) and (cp < s1.branch_a_high_curve_pct or state.s01_supply_pct <= s1.branch_a_high_curve_max_supply_pct) and state.s01_offload_ratio <= s1.branch_a_max_offload_ratio
@@ -57,15 +69,25 @@ class SpecialStructureEvaluator:
                     emitted.append(self._build_card(state, ev, "S1", "S1_A_LOCKED_BUNDLE" if ba else "S1_B_CLEAN_WASHOUT", v1.mm_syndicate_badge, swap_idx))
 
         s2 = self.cfg.s2
-        if s2.enabled and "S2" not in state.triggered_structures and state.valid_swap_count >= s2.min_valid_swaps and s2.curve_pct_min <= cp <= s2.curve_pct_max and not (state.has_genesis_mint and elapsed > s2.zombie_max_elapsed_sec and cp < s2.zombie_min_curve_pct) and (not s2.require_above_vwap or price >= vwap):
+        s2_cmin, s2_cmax = max(s2.curve_pct_min, eff_cmin), min(s2.curve_pct_max, eff_cmax)
+        s2_v_done = state.mint in self._s2_v_mints
+        s2_b_done = state.mint in self._s2_b_mints
+        if s2.enabled and "S2" not in state.triggered_structures and not (s2_v_done and s2_b_done) and state.valid_swap_count >= s2.min_valid_swaps and s2_cmin <= cp <= s2_cmax and not (state.has_genesis_mint and elapsed > s2.zombie_max_elapsed_sec and cp < s2.zombie_min_curve_pct) and (not s2.require_above_vwap or price >= vwap):
             v2 = evaluate_lethal_gates(state, self.cfg, s2.min_buyer_dispersion, None if state.triggered_structures else self.telemetry)
             if v2.passed and state.s01_unexited_pct <= s2.max_s01_unexited_pct and (cp < s2.high_curve_pct or state.s01_unexited_pct <= s2.high_curve_max_s01_unexited_pct) and len(state.organic_buyers_seen) >= s2.min_organic_buyers:
                 req_n, ssp = (s2.low_curve_min_net10s_sol if cp < s2.low_curve_pct else s2.min_net10s_sol), state.sec_since_peak(ev.block_time)
-                b2a = state.u10s_buyers >= s2.min_u10s_buyers and state.net10s_sol >= req_n and state.buy_sell_ratio_10s >= s2.min_buy_sell_ratio_10s and cp >= state.peak_curve_pct * s2.near_peak_curve_ratio
-                b2b = s2.branch_b_enabled and vwap > 0.0 and price >= vwap * s2.branch_b_min_vwap_ratio and state.peak_ts > 0 and (s2.branch_b_min_sec_since_peak <= ssp <= s2.branch_b_max_sec_since_peak) and (not s2.branch_b_require_zero_insider_sell or not state.s01_first_sell_fired) and state.u10s_buyers >= s2.branch_b_min_u10s_buyers and state.net10s_sol >= s2.branch_b_min_net10s_sol
-                if b2a or b2b:
+                b2a = (not s2_v_done) and state.u10s_buyers >= s2.min_u10s_buyers and state.net10s_sol >= req_n and state.buy_sell_ratio_10s >= s2.min_buy_sell_ratio_10s and cp >= state.peak_curve_pct * s2.near_peak_curve_ratio
+                clean_washout = state.s01_offload_ratio >= s1.branch_b_min_offload_ratio and state.s01_unexited_pct <= s1.branch_b_max_unexited_pct
+                b2b = (not s2_b_done) and s2.branch_b_enabled and vwap > 0.0 and price >= vwap * s2.branch_b_min_vwap_ratio and state.peak_ts > 0 and (s2.branch_b_min_sec_since_peak <= ssp <= s2.branch_b_max_sec_since_peak) and (not s2.branch_b_require_zero_insider_sell or (not state.s01_first_sell_fired) or clean_washout) and state.u10s_buyers >= s2.branch_b_min_u10s_buyers and state.net10s_sol >= s2.branch_b_min_net10s_sol
+                if b2b:
+                    self._mark_s2_branch(self._s2_b_mints, state.mint)
                     state.triggered_structures.add("S2")
-                    emitted.append(self._build_card(state, ev, "S2", "S2_VELOCITY_SURGE" if b2a else "S2_B_VWAP_CONSOLIDATION", v2.mm_syndicate_badge, swap_idx))
+                    emitted.append(self._build_card(state, ev, "S2", "S2_B_VWAP_CONSOLIDATION", v2.mm_syndicate_badge, swap_idx))
+                elif b2a:
+                    self._mark_s2_branch(self._s2_v_mints, state.mint)
+                    if not s2.branch_b_enabled:
+                        state.triggered_structures.add("S2")
+                    emitted.append(self._build_card(state, ev, "S2", "S2_VELOCITY_SURGE", v2.mm_syndicate_badge, swap_idx))
 
         s3 = self.cfg.s3
         if s3.enabled and "S3" not in state.triggered_structures and state.valid_swap_count >= s3.min_valid_swaps and s3.curve_pct_min <= cp <= s3.curve_pct_max and not (state.has_genesis_mint and elapsed > s3.max_elapsed_sec) and (not s3.require_above_vwap or price >= vwap):
@@ -76,7 +98,7 @@ class SpecialStructureEvaluator:
 
         rt = self.cfg.runtime
         if rt.grad_watch_enabled and "GRAD_WATCH" not in state.triggered_structures and state.valid_swap_count >= s3.min_valid_swaps and rt.grad_watch_curve_min <= cp <= rt.grad_watch_curve_max:
-            if bool(state.triggered_structures.intersection(("S1", "S2", "S3"))) or (state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches and not state.seen_burner_empire_bridge and not state.seen_serial_rugger and len(state.organic_buyers_seen) >= self.cfg.s2.min_organic_buyers):
+            if bool(state.triggered_structures.intersection(("S1", "S2", "S3"))) or state.mint in self._s2_v_mints or (state.dev_prior_launches <= self.cfg.gates.l1_max_prior_launches and not state.seen_burner_empire_bridge and not state.seen_serial_rugger and len(state.organic_buyers_seen) >= self.cfg.s2.min_organic_buyers):
                 ex = self.cfg.exit
                 danger = state.cabal_hold_pct > ex.danger_max_cabal_hold_pct or state.s01_unexited_pct > ex.danger_max_cabal_hold_pct or state.live_purity_score < ex.danger_min_purity_score or state.spl_transfer_count > 0 or state.zero_buy_dump_seen or state.seen_burner_empire_bridge or state.seen_serial_rugger
                 to, pur = state.early_float_turnover, state.live_purity_score

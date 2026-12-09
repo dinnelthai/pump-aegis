@@ -185,27 +185,30 @@ wallet_balance_refresh_sec = 10.0
 ghost_reconcile_interval_sec = 15.0
 ghost_auto_flatten = true
 ghost_post_expire_check_sec = 8.0
-# Zero-cost pre-buy Gate L2 check: 0ms in-memory bypass when genesis ledger closes within 0.5%, RPC fallback otherwise
+# Zero-cost pre-buy Gate L2 check: 0ms in-memory bypass when genesis ledger closes within 0.5%;
+# when unclosed, async_post_fill avoids 1-2s RPC stall on the buy critical path (emergency-exits on violation)
 pre_buy_holder_check = true
+pre_buy_holder_check_async_post_fill = true
 pre_buy_closed_ledger_bypass = true
 pre_buy_ledger_tol_pct = 0.5
 pre_buy_max_top10_pct = 45.0
 pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
-# Execution alpha guards aligned with strategy_v2_1.toml (single source of truth):
+# Execution alpha guards aligned with trigger evaluator (single source of truth):
 max_negative_buy_slippage_pct = 0.0
 max_entry_chase_pct = 0.10
-live_s1_s2_curve_min_pct = 34.0
+live_s1_s2_curve_min_pct = 42.0
 live_s1_s2_curve_max_pct = 78.0
-# Native 47k-token validated four-tier ExitStateMachine.evaluate_tick (cohort overlay disabled by default):
+# High-conviction whale-supply Cohort + Orderflow exit (filters out 1 SOL retail noise, front-runs -24% SL gaps):
 allowed_branches = ["S1_B_CLEAN_WASHOUT", "S2_B_VWAP_CONSOLIDATION", "S2_VELOCITY_SURGE"]
-cohort_exit_enabled = false
-cohort_min_whale_sol = 1.0
-cohort_offload_exit_ratio = 0.20
-cohort_outer_offload_exit_ratio = 0.25
-cohort_derisk_gain_pct = 0.60
-cohort_derisk_sell_fraction = 0.60
-cohort_catastrophe_sl_pct = 0.18
+cohort_exit_enabled = true
+cohort_min_whale_sol = 3.0
+cohort_min_whale_supply_pct = 1.5
+cohort_offload_exit_ratio = 0.25
+cohort_outer_offload_exit_ratio = 0.30
+cohort_derisk_gain_pct = 0.45
+cohort_derisk_sell_fraction = 0.70
+cohort_catastrophe_sl_pct = 0.15
 
 # ------------------------------------------------------------------------------
 # Risk & Calibrated Position Sizing (60-Day Empirical Calibration):

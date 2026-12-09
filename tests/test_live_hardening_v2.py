@@ -634,10 +634,10 @@ def test_cohort_exit_breakeven_ratchet_underwater_exhaustion_and_timestop() -> N
 
     tick = TickUpdateResult(is_valid_inner_swap=True)
 
-    # 1. Breakeven ratchet: +18.5% peak -> pullback to +2.5% triggers urgent EXIT_ALL_TRAIL
+    # 1. Breakeven ratchet: +24.5% peak -> pullback to +8.5% triggers urgent EXIT_ALL_TRAIL
     pos1 = _filled_pos()
-    pos1.peak_price_sol_per_m = 0.050 * 1.185
-    st1 = SimpleNamespace(last_price_sol_per_m=0.050 * 1.025, curve_pct=50.0, live_vwap_sol_per_m=0.050, net10s_sol=0.0)
+    pos1.peak_price_sol_per_m = 0.050 * 1.245
+    st1 = SimpleNamespace(last_price_sol_per_m=0.050 * 1.085, curve_pct=50.0, live_vwap_sol_per_m=0.050, net10s_sol=0.0)
     inst1 = esm.evaluate_cohort_tick(pos1, st1, tick, current_slot=110, current_ts=1010)  # type: ignore[arg-type]
     assert inst1 is not None
     assert inst1.reason == PositionLifecycleState.EXIT_ALL_TRAIL

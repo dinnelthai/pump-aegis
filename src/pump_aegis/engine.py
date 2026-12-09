@@ -67,7 +67,14 @@ class PumpAegisEngine:
         if self.store is not None and hasattr(self.store, "load_reputation_snapshot"):
             self.reputation.restore_runtime_snapshot(self.store.load_reputation_snapshot())
         self.gate_telemetry = GateTelemetry()
-        self.evaluator = SpecialStructureEvaluator(self.cfg, circuit_breaker=self.circuit_breaker, telemetry=self.gate_telemetry)
+        _ecfg = getattr(trader, "exec_cfg", None) or getattr(getattr(trader, "live_cfg", None), "execution", None)
+        self.evaluator = SpecialStructureEvaluator(
+            self.cfg,
+            circuit_breaker=self.circuit_breaker,
+            telemetry=self.gate_telemetry,
+            live_s1_s2_curve_min_pct=float(getattr(_ecfg, "live_s1_s2_curve_min_pct", 0.0)) if _ecfg is not None else 0.0,
+            live_s1_s2_curve_max_pct=float(getattr(_ecfg, "live_s1_s2_curve_max_pct", 100.0)) if _ecfg is not None else 100.0,
+        )
         self.exit_machine = getattr(trader, "exit_machine", None) or ExitStateMachine(self.cfg)
         self.trader = trader if trader is not None else ShadowPaperTrader(self.cfg, self.exit_machine, order_sol=order_sol, ledger_path=shadow_ledger_path, enforce_buy_slippage_guard=enforce_buy_slippage_guard)
         if hasattr(self.trader, "bind_scope_guard"): self.trader.bind_scope_guard(self.scope_guard)

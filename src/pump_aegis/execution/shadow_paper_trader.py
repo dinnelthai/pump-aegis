@@ -111,8 +111,11 @@ class ShadowPaperTrader(TraderMixin):
         return pos
 
     def _activate_fill(self, mint: str, pos: PositionRecord, state: TokenLiveState, slot: int, ts: int, fill_p: float, slip_pct: float, extra_audit: Optional[Dict[str, Any]] = None) -> None:
-        self.exit_machine.confirm_buy_fill(pos, fill_slot=slot, fill_ts=ts, fill_price_sol_per_m=fill_p)
-        pos.anchor_cohort_init = state.snapshot_anchor_cohort(min_whale_sol=float(getattr(self.exec_cfg, "cohort_min_whale_sol", 1.0)) if self.exec_cfg else 1.0)
+        self.exit_machine.confirm_buy_fill(pos, fill_slot=slot, fill_ts=ts, fill_price_sol_per_m=fill_p, entry_s01_sold_tokens=getattr(state, "s01_sold_tokens", 0.0))
+        pos.anchor_cohort_init = state.snapshot_anchor_cohort(
+            min_whale_sol=float(getattr(self.exec_cfg, "cohort_min_whale_sol", 1.0)) if self.exec_cfg else 1.0,
+            min_supply_pct=float(getattr(self.exec_cfg, "cohort_min_whale_supply_pct", 0.0)) if self.exec_cfg else 0.0,
+        )
         self._pending_buys.pop(mint, None)
         self.active_positions[mint], self._last_prices[mint] = pos, fill_p
         if (latched := self._pending_emergency_notes.pop(mint, None)) is not None:
@@ -131,16 +134,24 @@ class ShadowPaperTrader(TraderMixin):
         if self.holder_check_fn is not None and (ecfg is None or getattr(ecfg, "pre_buy_holder_check", True)):
             try:
                 loop = asyncio.get_running_loop()
-                tracker.holder_check_done = False
                 obs_ui = dict(state.wallet_cum_bought_tokens) if state is not None else None
                 net_ui = dict(state.wallet_net_tokens) if state is not None else None
                 has_gen, tok_prog = (bool(state.has_genesis_mint), state.token_program) if state is not None else (False, "")
                 closed_l2 = bool(state is not None and getattr(ecfg, "pre_buy_closed_ledger_bypass", True) and state.is_ledger_closed(float(getattr(ecfg, "pre_buy_ledger_tol_pct", 0.5))))
+                async_post = bool(ecfg is not None and getattr(ecfg, "pre_buy_holder_check_async_post_fill", False) and not closed_l2)
+                tracker.holder_check_done = True if async_post else False
 
                 async def _hchk() -> None:
                     try:
                         ok_h, rsn_h, _ = await self.holder_check_fn(card.mint, tok_prog, observed_buyer_ui=obs_ui, has_genesis=has_gen, max_top10_pct=float(getattr(ecfg, "pre_buy_max_top10_pct", 45.0)), stealth_min_pct=float(getattr(ecfg, "pre_buy_stealth_min_pct", 1.5)), timeout_sec=float(getattr(ecfg, "pre_buy_holder_check_timeout_sec", 1.0)), net_holdings_ui=net_ui, ledger_closed=closed_l2)  # type: ignore[misc]
                         tracker.holder_check_ok, tracker.holder_check_reason = bool(ok_h), str(rsn_h or "")
+                        if async_post and not ok_h:
+                            self.pre_buy_holder_blocks += 1
+                            if (act := self.active_positions.get(card.mint)) is not None and act.pending_exit is None:
+                                ref_p = max(1e-9, self._last_prices.get(card.mint) or act.fill_price_sol_per_m or act.signal_price_sol_per_m)
+                                self.exit_machine._issue_exit(act, PositionLifecycleState.EXIT_ALL_EMERGENCY, act.remaining_fraction, act.fill_slot, int(time.time()), ref_p, True, f"Async post-fill holder check failed ({tracker.holder_check_reason})")
+                            elif card.mint in self._pending_buys:
+                                self._abort_pending(card.mint, pos, tracker.holder_check_reason or "PRE_BUY_HOLDER_BLOCKED", slot_lag=0)
                     except Exception: tracker.holder_check_ok = True
                     finally: tracker.holder_check_done = True
                 loop.create_task(_hchk(), name=f"shadow-hchk:{card.mint[:8]}")

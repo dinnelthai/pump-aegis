@@ -27,10 +27,12 @@ class ExitStateMachine:
             return False
         return True
 
-    def confirm_buy_fill(self, pos: PositionRecord, fill_slot: int, fill_ts: int, fill_price_sol_per_m: float) -> None:
+    def confirm_buy_fill(self, pos: PositionRecord, fill_slot: int, fill_ts: int, fill_price_sol_per_m: float, entry_s01_sold_tokens: float = 0.0) -> None:
         pos.state, pos.fill_slot, pos.fill_ts = PositionLifecycleState.HOLDING_INNER, fill_slot, fill_ts
         pos.fill_price_sol_per_m = pos.peak_price_sol_per_m = fill_price_sol_per_m
         pos.remaining_fraction = 1.0
+        pos.entry_s01_sold_tokens = float(entry_s01_sold_tokens)
+        pos.post_entry_insider_sell = False
 
     def _eval_outer_moonbag(self, pos: PositionRecord, state: TokenLiveState, slot: int, ts: int) -> Optional[ExitInstruction]:
         ex, p_out = self.cfg.exit, state.outer_last_price_sol_per_m
@@ -56,6 +58,8 @@ class ExitStateMachine:
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
             if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
+                pos.post_entry_insider_sell = True
             if ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired):
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, price, True, "0ms insider first-sell / zero-buy dump front-run")
             if not tick_res.is_valid_inner_swap or price <= 0 or fp <= 0:
@@ -72,11 +76,11 @@ class ExitStateMachine:
                     return self._issue_exit(pos, PositionLifecycleState.BIFURCATION_94, min(pos.remaining_fraction, ex.healthy_inner_sell_fraction), current_slot, current_ts, price, False, f"94% healthy split: sell 60% inner, hold 40% outer (purity={pur:.1f})")
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TP, pos.remaining_fraction, current_slot, current_ts, price, False, "94% neutral pool full take-profit")
             if pos.inner_tp1_done:
-                if price <= pos.peak_price_sol_per_m * (1.0 - ex.inner_runner_drawdown_pct) or price <= fp * (1.0 + max(0.03, ex.breakeven_lock_pct)):
+                if price <= pos.peak_price_sol_per_m * (1.0 - ex.inner_runner_drawdown_pct) or price <= fp * (1.0 + max(0.06, ex.breakeven_lock_pct)):
                     return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, False, "Inner 30% runner trailing stop locked")
                 return None
             if price >= fp * (1.0 + pos.tp_pct):
-                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= 68.0 and not state.s01_first_sell_fired and state.spl_transfer_count == 0:
+                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= 68.0 and not pos.post_entry_insider_sell and state.spl_transfer_count == 0:
                     return self._issue_exit(pos, PositionLifecycleState.HOLDING_INNER, ex.inner_tp1_sell_fraction, current_slot, current_ts, price, False, f"Inner TP1 +{pos.tp_pct * 100:.0f}%: lock {ex.inner_tp1_sell_fraction:.0%}, trail {1.0 - ex.inner_tp1_sell_fraction:.0%} runner")
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TP, pos.remaining_fraction, current_slot, current_ts, price, False, f"TP +{pos.tp_pct * 100:.0f}% reached")
             if pos.peak_price_sol_per_m >= fp * (1.0 + pos.trail_activate_pct) and price <= pos.peak_price_sol_per_m * (1.0 - pos.trail_drawdown_pct):
@@ -99,6 +103,8 @@ class ExitStateMachine:
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
             if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
+            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
+                pos.post_entry_insider_sell = True
             ref_p, spl_r = max(1e-9, price or fp), ((getattr(state, "spl_transfer_count", 0) > 0) or getattr(state, "zero_buy_dump_seen", False))
             if (ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired)) or spl_r:
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, ref_p, True, "0ms stealth SPL / insider dump abort")
@@ -116,15 +122,18 @@ class ExitStateMachine:
             if not tick_res.is_valid_inner_swap or price <= 0 or fp <= 0:
                 return None
             if pos.inner_tp1_done:
-                return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, False, "Cohort runner breakeven floor (+2%) locked") if price <= fp * 1.02 else None
+                floor_pct = max(0.06, ex.breakeven_lock_pct)
+                if price <= pos.peak_price_sol_per_m * (1.0 - ex.inner_runner_drawdown_pct) or price <= fp * (1.0 + floor_pct):
+                    return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, False, f"Cohort runner profit floor (+{floor_pct * 100:.0f}%) / trail locked")
+                return None
             if derisk_gain_pct > 0 and price >= fp * (1.0 + derisk_gain_pct):
                 return self._issue_exit(pos, PositionLifecycleState.HOLDING_INNER, derisk_sell_fraction, current_slot, current_ts, price, False, f"Cohort de-risk +{derisk_gain_pct:.0%}: lock {derisk_sell_fraction:.0%}, carry {1.0 - derisk_sell_fraction:.0%} runner")
             if ex.breakeven_activate_pct > 0.0 and pos.peak_price_sol_per_m >= fp * (1.0 + ex.breakeven_activate_pct) and price <= fp * (1.0 + ex.breakeven_lock_pct):
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, True, f"Cohort breakeven ratchet (+{ex.breakeven_activate_pct * 100:.0f}% -> +{ex.breakeven_lock_pct * 100:.0f}%) triggered")
             hold_sec, vwap = (max(0, current_ts - pos.fill_ts) if pos.fill_ts > 0 else 0), getattr(state, "live_vwap_sol_per_m", 0.0)
-            if hold_sec >= 15 and getattr(state, "net10s_sol", 0.0) <= -1.5 and vwap > 0 and price < vwap * 0.96:
+            if hold_sec >= 12 and getattr(state, "net10s_sol", 0.0) <= -2.0 and vwap > 0 and price < vwap * 0.96:
                 uw = price < fp
-                return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_SL if uw else PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, uw, "Orderflow exhaustion break (<0.96x VWAP & net10s <= -1.5 SOL)")
+                return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_SL if uw else PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, uw, "Orderflow exhaustion break (<0.96x VWAP & net10s <= -2.0 SOL)")
             if price <= fp * (1.0 - catastrophe_sl_pct):
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_SL, pos.remaining_fraction, current_slot, current_ts, price, True, f"Cohort SL floor -{catastrophe_sl_pct:.0%} hit")
             stag = max(pos.max_hold_sec, 110) if price >= fp * 1.05 else pos.max_hold_sec

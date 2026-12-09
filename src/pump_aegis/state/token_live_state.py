@@ -46,10 +46,13 @@ class TokenLiveState(_accel.TokenStateBase):
         cur_gap = max(0, block_time - self.peak_ts)
         return max(cur_gap, self._last_consol_dur_sec) if (self._last_consol_break_ts > 0 and 0 <= (block_time - self._last_consol_break_ts) <= 10) else max(cur_gap, self.prior_peak_gap_sec)
 
-    def snapshot_anchor_cohort(self, min_whale_sol: float = 1.0, max_wallets: int = 8) -> Dict[str, float]:
-        cands = {w: float(rem) for w, rem in self.s01_holdings.items() if rem > 1_000.0 and w != self.self_wallet}
+    def snapshot_anchor_cohort(self, min_whale_sol: float = 1.0, max_wallets: int = 8, min_supply_pct: float = 0.0) -> Dict[str, float]:
+        supply = self._cfg.protocol.standard_mint_supply_ui
+        min_whale_tok = max(1_000.0, supply * (max(0.0, min_supply_pct) / 100.0))
+        min_s01_tok = max(1_000.0, supply * (min(0.5, max(0.0, min_supply_pct)) / 100.0)) if min_supply_pct > 0.0 else 1_000.0
+        cands = {w: float(rem) for w, rem in self.s01_holdings.items() if rem >= min_s01_tok and w != self.self_wallet}
         for w, net_tok in self.wallet_net_tokens.items():
-            if net_tok > 1_000.0 and w != self.self_wallet and self.wallet_cum_buy_sol.get(w, 0.0) >= min_whale_sol and net_tok > cands.get(w, 0.0):
+            if net_tok >= min_whale_tok and w != self.self_wallet and self.wallet_cum_buy_sol.get(w, 0.0) >= min_whale_sol and net_tok > cands.get(w, 0.0):
                 cands[w] = float(net_tok)
         return {w: round(tok, 2) for w, tok in sorted(cands.items(), key=lambda kv: kv[1], reverse=True)[: max(1, max_wallets)]}
 
