@@ -85,20 +85,15 @@ def test_task1_live_example_defaults_aligned_with_strategy(tmp_path: Path, monke
 
     cfg = load_live_config(REPO / "config" / "live.example.toml", dotenv_path=tmp_path / "none.env")
 
-<<<<<<< HEAD
+    strat_cfg = HotReloadConfigManager().current
+    assert strat_cfg.s1.curve_pct_min == 18.0 and strat_cfg.s1.curve_pct_max == 65.0
+    assert strat_cfg.s2.curve_pct_min == 20.0 and strat_cfg.s2.curve_pct_max == 78.0
     assert cfg.execution.cohort_exit_enabled is True
     assert cfg.execution.cohort_min_whale_sol == 3.0
     assert cfg.execution.cohort_min_whale_supply_pct == 1.5
     assert cfg.execution.live_s1_s2_curve_min_pct == 42.0
     assert cfg.execution.live_s1_s2_curve_max_pct == 78.0
-=======
-    strat_cfg = HotReloadConfigManager().current
-    assert strat_cfg.s1.curve_pct_min == 18.0 and strat_cfg.s1.curve_pct_max == 65.0
-    assert strat_cfg.s2.curve_pct_min == 20.0 and strat_cfg.s2.curve_pct_max == 78.0
-    assert cfg.execution.cohort_exit_enabled is False
-    assert cfg.execution.live_s1_s2_curve_min_pct == 0.0
-    assert cfg.execution.live_s1_s2_curve_max_pct == 100.0
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
+    assert cfg.execution.pre_buy_closed_ledger_bypass is False
     assert cfg.execution.max_entry_chase_pct == 0.10
     assert cfg.execution.max_negative_buy_slippage_pct == 0.0
     assert cfg.execution.pre_buy_holder_check is True

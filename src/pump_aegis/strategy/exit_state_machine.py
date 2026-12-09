@@ -58,15 +58,11 @@ class ExitStateMachine:
             return self.escalate_if_stuck(pos, current_slot)
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
-<<<<<<< HEAD
-            if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
-            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
-                pos.post_entry_insider_sell = True
-=======
             if price > 0:
                 pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
                 pos.trough_price_sol_per_m = price if pos.trough_price_sol_per_m <= 0 else min(pos.trough_price_sol_per_m, price)
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
+            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
+                pos.post_entry_insider_sell = True
             if ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired):
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, price, True, "0ms insider first-sell / zero-buy dump front-run")
             if not tick_res.is_valid_inner_swap or price <= 0 or fp <= 0:
@@ -87,11 +83,7 @@ class ExitStateMachine:
                     return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TRAIL, pos.remaining_fraction, current_slot, current_ts, price, False, "Inner 30% runner trailing stop locked")
                 return None
             if price >= fp * (1.0 + pos.tp_pct):
-<<<<<<< HEAD
-                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= 68.0 and not pos.post_entry_insider_sell and state.spl_transfer_count == 0:
-=======
-                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= ex.inner_runner_min_purity and not state.s01_first_sell_fired and state.spl_transfer_count == 0:
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
+                if 0.0 < ex.inner_tp1_sell_fraction < 1.0 and pos.structure in ("S1", "S2") and state.curve_pct >= ex.inner_runner_min_curve_pct and state.u10s_buyers >= ex.inner_runner_min_u10s_buyers and state.live_purity_score >= ex.inner_runner_min_purity and not pos.post_entry_insider_sell and state.spl_transfer_count == 0:
                     return self._issue_exit(pos, PositionLifecycleState.HOLDING_INNER, ex.inner_tp1_sell_fraction, current_slot, current_ts, price, False, f"Inner TP1 +{pos.tp_pct * 100:.0f}%: lock {ex.inner_tp1_sell_fraction:.0%}, trail {1.0 - ex.inner_tp1_sell_fraction:.0%} runner")
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_TP, pos.remaining_fraction, current_slot, current_ts, price, False, f"TP +{pos.tp_pct * 100:.0f}% reached")
             if pos.peak_price_sol_per_m >= fp * (1.0 + pos.trail_activate_pct) and price <= pos.peak_price_sol_per_m * (1.0 - pos.trail_drawdown_pct):
@@ -113,15 +105,11 @@ class ExitStateMachine:
             pos.anchor_offload_ratio = max(pos.anchor_offload_ratio, state.compute_cohort_offload_ratio(pos.anchor_cohort_init))
         if pos.state == PositionLifecycleState.HOLDING_INNER:
             price, fp = state.last_price_sol_per_m, pos.fill_price_sol_per_m
-<<<<<<< HEAD
-            if price > 0: pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
-            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
-                pos.post_entry_insider_sell = True
-=======
             if price > 0:
                 pos.peak_price_sol_per_m = max(pos.peak_price_sol_per_m, price)
                 pos.trough_price_sol_per_m = price if pos.trough_price_sol_per_m <= 0 else min(pos.trough_price_sol_per_m, price)
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
+            if tick_res.insider_sell_just_fired or (getattr(state, "s01_sold_tokens", 0.0) > pos.entry_s01_sold_tokens + 1.0):
+                pos.post_entry_insider_sell = True
             ref_p, spl_r = max(1e-9, price or fp), ((getattr(state, "spl_transfer_count", 0) > 0) or getattr(state, "zero_buy_dump_seen", False))
             if (ex.insider_emergency_exit_on_first_sell and (tick_res.insider_sell_just_fired or tick_res.zero_buy_dump_just_fired)) or spl_r:
                 return self._issue_exit(pos, PositionLifecycleState.EXIT_ALL_EMERGENCY, pos.remaining_fraction, current_slot, current_ts, ref_p, True, "0ms stealth SPL / insider dump abort")

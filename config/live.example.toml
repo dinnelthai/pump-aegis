@@ -188,37 +188,21 @@ idle_ghost_reconcile_interval_sec = 600.0
 ghost_active_window_sec = 120.0
 ghost_auto_flatten = true
 ghost_post_expire_check_sec = 8.0
-<<<<<<< HEAD
-# Zero-cost pre-buy Gate L2 check: 0ms in-memory bypass when genesis ledger closes within 0.5%;
-# when unclosed, async_post_fill avoids 1-2s RPC stall on the buy critical path (emergency-exits on violation)
+# Pre-buy Gate L2 holder check: keep bypass=false on pure ws_logs (standalone SPL transfers are invisible to logsSubscribe);
+# async_post_fill=true keeps the buy critical path non-blocking and emergency-exits on post-fill violation.
 pre_buy_holder_check = true
 pre_buy_holder_check_async_post_fill = true
-pre_buy_closed_ledger_bypass = true
-=======
-# Pre-buy Gate L2 holder check: keep bypass=false on pure ws_logs (standalone SPL transfers are invisible to logsSubscribe);
-# set bypass=true only when helius_tx or yellowstone full-balance stream is active.
-pre_buy_holder_check = true
 pre_buy_closed_ledger_bypass = false
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
 pre_buy_ledger_tol_pct = 0.5
 pre_buy_max_top10_pct = 45.0
 pre_buy_stealth_min_pct = 4.0
 pre_buy_holder_check_timeout_sec = 1.0
-<<<<<<< HEAD
 # Execution alpha guards aligned with trigger evaluator (single source of truth):
 max_negative_buy_slippage_pct = 0.0
 max_entry_chase_pct = 0.10
 live_s1_s2_curve_min_pct = 42.0
 live_s1_s2_curve_max_pct = 78.0
 # High-conviction whale-supply Cohort + Orderflow exit (filters out 1 SOL retail noise, front-runs -24% SL gaps):
-=======
-# Execution alpha guards aligned with strategy_v2_1.toml (single source of truth, 0.0-100.0 = zero double-clipping):
-max_negative_buy_slippage_pct = 0.0
-max_entry_chase_pct = 0.10
-live_s1_s2_curve_min_pct = 0.0
-live_s1_s2_curve_max_pct = 100.0
-# Native 47k-token validated four-tier ExitStateMachine.evaluate_tick (cohort overlay disabled by default):
->>>>>>> 233a521d822082da970cdfe2ed1de79ec4bff4fa
 allowed_branches = ["S1_B_CLEAN_WASHOUT", "S2_B_VWAP_CONSOLIDATION", "S2_VELOCITY_SURGE"]
 cohort_exit_enabled = true
 cohort_min_whale_sol = 3.0

@@ -170,7 +170,7 @@ class TraderMixin:
         shakeouts = sum(
             1
             for x in done
-            if float(x["realized_pnl_pct"]) <= 5.0
+            if (float(x["realized_pnl_pct"]) <= 10.0 or "Breakeven ratchet" in str(x.get("exit_note") or ""))
             and float(x["post_exit_peak_60s_pct"]) >= 25.0
             and str(x["exit_reason"]).startswith(("EXIT_ALL_SL", "EXIT_ALL_TRAIL", "EXIT_ALL_TIMESTOP"))
         )

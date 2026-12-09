@@ -96,11 +96,12 @@ def test_unified_curve_bounds_and_magic_number_elimination(tmp_path: Path, monke
     cfg = StrategyConfig.load()
     lcfg = load_live_config(REPO / "config" / "live.example.toml", dotenv_path=tmp_path / "empty.env")
 
-    # 1. Single source of truth: live.example.toml passes through [0, 100] to strategy_v2_1.toml ([18, 65] S1, [20, 78] S2)
+    # 1. Single source of truth: strategy_v2_1.toml defines broad research bounds ([18, 65] S1, [20, 78] S2),
+    #    while live.example.toml enforces v2.3 live band [42.0, 78.0] (wired into SpecialStructureEvaluator & ShadowPaperTrader)
     assert cfg.s1.curve_pct_min == 18.0 and cfg.s1.curve_pct_max == 65.0
     assert cfg.s2.curve_pct_min == 20.0 and cfg.s2.curve_pct_max == 78.0
-    assert lcfg.execution.live_s1_s2_curve_min_pct == 0.0
-    assert lcfg.execution.live_s1_s2_curve_max_pct == 100.0
+    assert lcfg.execution.live_s1_s2_curve_min_pct == 42.0
+    assert lcfg.execution.live_s1_s2_curve_max_pct == 78.0
 
     sh = ShadowPaperTrader(cfg, ExitStateMachine(cfg), order_sol=0.10, initial_balance_sol=2.0, exec_cfg=lcfg.execution)
     early_washout_card = SignalCard(
@@ -112,8 +113,13 @@ def test_unified_curve_bounds_and_magic_number_elimination(tmp_path: Path, monke
         s01_unexited_pct=0.6, live_purity_score=85.0, cabal_hold_pct=0.0, early_float_turnover=0.70,
         max_buy_slippage_pct=0.10, mm_syndicate_badge=None, target_channels=("BOT", "HUMAN"), token_symbol="WASH",
     )
-    # Previously rejected by live.example.toml's 34.0% cliff; now accepted cleanly!
-    pos = sh.on_bot_signal(early_washout_card)
+    # Rejected under v2.3 live [42, 78] band; accepted once curve enters [42, 78]
+    assert sh.on_bot_signal(early_washout_card) is None
+    valid_washout_card = copy.copy(early_washout_card)
+    valid_washout_card.signal_id = "SIG_VALID_45"
+    valid_washout_card.curve_pct = 45.0
+    valid_washout_card.peak_curve_pct = 45.0
+    pos = sh.on_bot_signal(valid_washout_card)
     assert pos is not None
 
     # 2. Inner TP1 70/30 runner uses cfg.exit.inner_runner_min_purity (65.0) instead of hardcoded 68.0

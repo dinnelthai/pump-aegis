@@ -210,12 +210,12 @@ def test_closed_loop_telemetry_mae_fee_post_exit_and_near_miss_report(tmp_path: 
     trader.on_tick(st, TickUpdateResult(is_valid_inner_swap=True), 103, 1_700_000_105)
     assert trader.active_positions[MINT_TELEM].trough_price_sol_per_m == pytest.approx(fill_p * 0.92, rel=1e-4)
 
-    # Rally +18% above fill_p (arms +15% -> +2% breakeven ratchet)
-    st.last_price_sol_per_m = round(fill_p * 1.18, 8)
+    # Rally +25% above fill_p (arms v2.3 +24% -> +9% breakeven ratchet)
+    st.last_price_sol_per_m = round(fill_p * 1.25, 8)
     trader.on_tick(st, TickUpdateResult(is_valid_inner_swap=True), 106, 1_700_000_110)
 
-    # Pull back to +1.5% above fill_p -> triggers breakeven ratchet exit instruction
-    st.last_price_sol_per_m = round(fill_p * 1.015, 8)
+    # Pull back to +8.5% above fill_p (<= +9% ratchet floor) -> triggers breakeven ratchet exit instruction
+    st.last_price_sol_per_m = round(fill_p * 1.085, 8)
     trader.on_tick(st, TickUpdateResult(is_valid_inner_swap=True), 108, 1_700_000_115)
     assert trader.active_positions[MINT_TELEM].pending_exit is not None
 
@@ -235,7 +235,7 @@ def test_closed_loop_telemetry_mae_fee_post_exit_and_near_miss_report(tmp_path: 
         sol_amount=1.2,
         token_amount_ui=15_000_000.0,
         trader_wallet="PostExitBuyer1111111111111111111111111111111",
-        precomputed_price_sol_per_m=round(fill_p * 1.50, 8),
+        precomputed_price_sol_per_m=round(fill_p * 1.60, 8),
         precomputed_vwap_sol_per_m=round(fill_p * 1.25, 8),
         precomputed_curve_pct=62.0,
         precomputed_is_valid_swap=1,
@@ -282,7 +282,7 @@ def test_closed_loop_telemetry_mae_fee_post_exit_and_near_miss_report(tmp_path: 
 
     closed_row = by_ev["POSITION_CLOSED"][0]
     assert closed_row["mae_pct"] == pytest.approx(-8.0, abs=0.05)
-    assert closed_row["peak_gain_pct"] == pytest.approx(18.0, abs=0.05)
+    assert closed_row["peak_gain_pct"] == pytest.approx(25.0, abs=0.05)
     assert closed_row["fee_tip_sol"] > 0.0
 
     pe_row = by_ev["POST_EXIT_OUTCOME"][0]
@@ -297,7 +297,7 @@ def test_closed_loop_telemetry_mae_fee_post_exit_and_near_miss_report(tmp_path: 
 
     rep = build_diagnostic_report(log_dir)
     assert rep["execution_quality"]["mean_mae_pct"] == pytest.approx(-8.0, abs=0.05)
-    assert rep["execution_quality"]["mean_mfe_pct"] == pytest.approx(18.0, abs=0.05)
+    assert rep["execution_quality"]["mean_mfe_pct"] == pytest.approx(25.0, abs=0.05)
     assert rep["execution_quality"]["total_fee_tip_sol"] > 0.0
     assert rep["post_exit_60s"]["tracked_count"] == 1
     assert rep["post_exit_60s"]["sl_ratchet_shakeout_count"] == 1

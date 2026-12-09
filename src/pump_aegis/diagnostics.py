@@ -101,7 +101,8 @@ def build_diagnostic_report(log_dir: str | Path = "runtime_data/logs", live_stat
                 pe_ends.append(float(r.get("post_exit_end_60s_pct") or 0.0))
                 pe_regrets.append(float(r.get("shakeout_regret_pct") or 0.0))
                 er_pe, pnl_pe = str(r.get("exit_reason") or ""), float(r.get("realized_pnl_pct") or 0.0)
-                if pnl_pe <= 5.0 and er_pe.startswith(("EXIT_ALL_SL", "EXIT_ALL_TRAIL", "EXIT_ALL_TIMESTOP")):
+                is_be_ratchet = "Breakeven ratchet" in str(r.get("exit_note") or "")
+                if (pnl_pe <= 10.0 or is_be_ratchet) and er_pe.startswith(("EXIT_ALL_SL", "EXIT_ALL_TRAIL", "EXIT_ALL_TIMESTOP")):
                     sl_ratchet_total += 1
                     if pk >= 25.0:
                         sl_ratchet_shakeouts += 1
