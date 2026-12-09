@@ -30,6 +30,9 @@ class TokenLiveState(_accel.TokenStateBase):
     @property
     def window_10s(self) -> Deque[Tuple[int, str, int, float, bool]]: return deque()
 
+    def is_mev_wallet(self, wallet: str) -> bool:
+        return bool(wallet) and ((wallet in self.behavioral_mev_wallets) or self._cfg.denylist.is_mev_bot(wallet))
+
     def slot_offset(self, slot: int) -> int: return max(0, slot - self.genesis_slot) if self.genesis_slot > 0 else 0
     def elapsed_sec(self, block_time: int) -> int: return max(0, block_time - self.genesis_ts) if self.genesis_ts > 0 else 0
 
@@ -79,8 +82,8 @@ class TokenLiveState(_accel.TokenStateBase):
 
     def record_late_tx_fee(self, slot: int, kind: EventKind, wallet: str, gas_lamports: int) -> None:
         deny = self._cfg.denylist
-        if wallet and wallet != "0x0" and (not self.self_wallet or wallet != self.self_wallet) and kind in (EventKind.BUY, EventKind.SELL) and not deny.is_mev_bot(wallet) and not self._rep.is_global_public_bot(wallet) and gas_lamports > self._cfg.master1_graph.min_gas_lamports and not deny.is_default_or_preset_gas(gas_lamports):
+        if wallet and wallet != "0x0" and (not self.self_wallet or wallet != self.self_wallet) and kind in (EventKind.BUY, EventKind.SELL) and not self.is_mev_wallet(wallet) and not self._rep.is_global_public_bot(wallet) and gas_lamports > self._cfg.master1_graph.min_gas_lamports and not deny.is_default_or_preset_gas(gas_lamports):
             self._sync_gas_buckets.setdefault((slot, int(kind), gas_lamports), set()).add(wallet)
 
     def to_completed_summary(self) -> CompletedPoolSummary:
-        return CompletedPoolSummary(mint=self.mint, dev_wallet=self.dev_wallet, has_genesis_mint=self.has_genesis_mint, is_graduated=self.is_graduated, genesis_slot=self.genesis_slot, genesis_ts=self.genesis_ts, end_ts=self.last_event_ts, all_traders=set(self._all_traders), bundler_bridge_candidates=set(self._bundler_bridge_candidates), spl_bridge_candidates=set(self._spl_bridge_candidates), insider_net_sol=self.insider_sell_sol - self.insider_buy_sol, has_spl_dispersion=(self.spl_transfer_count > 0 or self.zero_buy_dump_seen), sync_gas_buckets={k: set(v) for k, v in self._sync_gas_buckets.items() if len(v) >= 2}, wallet_buy_tokens=dict(self.wallet_cum_bought_tokens), wallet_sell_tokens=dict(self.wallet_cum_sold_tokens))
+        return CompletedPoolSummary(mint=self.mint, dev_wallet=self.dev_wallet, has_genesis_mint=self.has_genesis_mint, is_graduated=self.is_graduated, genesis_slot=self.genesis_slot, genesis_ts=self.genesis_ts, end_ts=self.last_event_ts, all_traders=set(self._all_traders), bundler_bridge_candidates=set(self._bundler_bridge_candidates), spl_bridge_candidates=set(self._spl_bridge_candidates), insider_net_sol=self.insider_sell_sol - self.insider_buy_sol, has_spl_dispersion=(self.spl_transfer_count > 0 or self.zero_buy_dump_seen), sync_gas_buckets={k: set(v) for k, v in self._sync_gas_buckets.items() if len(v) >= 2}, wallet_buy_tokens=dict(self.wallet_cum_bought_tokens), wallet_sell_tokens=dict(self.wallet_cum_sold_tokens), genesis_cobuy_wallets=set(self._genesis_cobuy_wallets))

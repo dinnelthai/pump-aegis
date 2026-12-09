@@ -110,6 +110,8 @@ class LiveTrader(TraderMixin):
         mint = state.mint
         if mint in self._missed_signals:
             self._update_missed_signal_tick(state, block_time or int(time.time()))
+        if mint in self._post_exit_signals:
+            self._update_post_exit_tick(state, block_time or int(time.time()))
         pos = self.active_positions.get(mint)
         if pos is None and mint not in self._pending_buys:
             return None
@@ -189,6 +191,8 @@ class LiveTrader(TraderMixin):
             cost = -res.lamports_delta if res.lamports_delta < 0 else spend
             price = res.price_sol_per_m if res.price_sol_per_m > 0 else (cost / 1e9) / (tokens / 1e6) * 1e6
             pos.held_token_raw, pos.cost_lamports = int(tokens), int(cost)
+            buy_sig_fee = 0 if self.executor.simulate_only else 5_000
+            pos.fee_tip_sol = round(pos.fee_tip_sol + (int(getattr(res, "priority_fee_lamports", 0)) + int(getattr(res, "tip_lamports", 0)) + buy_sig_fee) / 1e9, 9)
             fill_slot, fill_ts = res.slot or pos.signal_slot, res.block_time or int(time.time())
             st_snap = self._states.get(mint)
             self.exit_machine.confirm_buy_fill(pos, fill_slot=fill_slot, fill_ts=fill_ts, fill_price_sol_per_m=price, entry_s01_sold_tokens=getattr(st_snap, "s01_sold_tokens", 0.0) if st_snap is not None else 0.0)
@@ -323,6 +327,8 @@ class LiveTrader(TraderMixin):
                 pos.last_error = "SELL_CONFIRMED_TX_BODY_UNAVAILABLE_ESTIMATED"
         pos.proceeds_lamports += int(proceeds)
         pos.held_token_raw = max(0, pos.held_token_raw - int(sold))
+        sell_sig_fee = 0 if self.executor.simulate_only else 5_000
+        pos.fee_tip_sol = round(pos.fee_tip_sol + (int(getattr(res, "priority_fee_lamports", 0)) + int(getattr(res, "tip_lamports", 0)) + sell_sig_fee) / 1e9, 9)
         if res.sig:
             pos.exit_sigs.append(res.sig)
         ts = res.block_time or int(time.time())
@@ -352,9 +358,10 @@ class LiveTrader(TraderMixin):
         self._record_closed_ring(pos, is_grad, self._MAX_CLOSED_MEM)
         self.store.record_closed_trade(pos, int(time.time()))
         self.risk.record_trade_result(pos.realized_net_sol)
+        self._track_post_exit(pos, exit_ts=ts)
         if self.audit is not None:
             slot_lag = max(0, int(pos.fill_slot - pos.signal_slot)) if (pos.fill_slot > 0 and pos.signal_slot > 0) else 0
-            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=round(pos.cost_lamports / 1e9, 6), fill_price=pos.fill_price_sol_per_m, peak_price=pos.peak_price_sol_per_m, outer_peak_price=pos.outer_peak_price, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(ts - pos.fill_ts)) if (ts and pos.fill_ts) else 0, realized_pnl_pct=pos.realized_pnl_pct, realized_net_sol=pos.realized_net_sol, is_graduated=is_grad)
+            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=round(pos.cost_lamports / 1e9, 6), fill_price=pos.fill_price_sol_per_m, peak_price=pos.peak_price_sol_per_m, outer_peak_price=pos.outer_peak_price, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(ts - pos.fill_ts)) if (ts and pos.fill_ts) else 0, realized_pnl_pct=pos.realized_pnl_pct, realized_net_sol=pos.realized_net_sol, is_graduated=is_grad, **self._position_excursion_fields(pos))
         self._notify(pos)
         self._alert(f"CLOSE {pos.structure} {pos.mint[:8]}… {pos.exit_reason} net {pos.realized_net_sol:+.4f} SOL ({pos.realized_pnl_pct:+.1f}%) | day {self.risk.daily_net_sol:+.4f} SOL")
     async def _verify_expired_buy_not_landed(self, mint: str, token_program: str) -> None:
@@ -414,19 +421,31 @@ class LiveTrader(TraderMixin):
                 self._alert(f"GHOST FLATTEN FAILED {mint[:8]}… {res.error[:120]}", "error")
         finally:
             self._ghost_flattening.discard(mint)
+    def _is_trading_active(self, now_m: float) -> bool:
+        if self.active_positions or self._pending_buys or self._sell_inflight or self._ghost_flattening:
+            return True
+        last_ord = float(getattr(self.executor, "last_order_mono", 0.0) or 0.0)
+        win = max(0.0, float(getattr(self.live_cfg.execution, "ghost_active_window_sec", 120.0)))
+        return last_ord > 0.0 and (now_m - last_ord) <= win
+    async def _maintenance_housekeeping_once(self, now_m: float, last_bal: float, last_ghost: float) -> tuple[float, float]:
+        ecfg = self.live_cfg.execution
+        active = self._is_trading_active(now_m)
+        bal_iv = ecfg.wallet_balance_refresh_sec if active else max(ecfg.wallet_balance_refresh_sec, float(getattr(ecfg, "idle_wallet_balance_refresh_sec", 60.0)))
+        ghost_iv = ecfg.ghost_reconcile_interval_sec if active else max(ecfg.ghost_reconcile_interval_sec, float(getattr(ecfg, "idle_ghost_reconcile_interval_sec", 600.0)))
+        if bal_iv > 0 and (last_bal == 0.0 or (now_m - last_bal) >= bal_iv):
+            last_bal = now_m
+            await self.executor.refresh_balance()
+        if ecfg.ghost_reconcile_interval_sec > 0 and ghost_iv > 0 and (last_ghost == 0.0 or (now_m - last_ghost) >= ghost_iv):
+            last_ghost = now_m
+            await self.reconcile_ghost_positions()
+        return last_bal, last_ghost
     async def maintenance_loop(self, engine_pools: Optional[Dict[str, TokenLiveState]] = None) -> None:
         ecfg = self.live_cfg.execution
         last_bal = last_ghost = 0.0
         while not self._stop:
             try:
                 await self.maintenance_once(engine_pools)
-                now_m = time.monotonic()
-                if now_m - last_bal >= ecfg.wallet_balance_refresh_sec:
-                    last_bal = now_m
-                    await self.executor.refresh_balance()
-                if ecfg.ghost_reconcile_interval_sec > 0 and (now_m - last_ghost) >= ecfg.ghost_reconcile_interval_sec:
-                    last_ghost = now_m
-                    await self.reconcile_ghost_positions()
+                last_bal, last_ghost = await self._maintenance_housekeeping_once(time.monotonic(), last_bal, last_ghost)
             except Exception:
                 log.exception("maintenance tick failed")
             await asyncio.sleep(ecfg.moonbag_poll_sec)
@@ -492,6 +511,8 @@ class LiveTrader(TraderMixin):
                 self._scope_guard.protect_mint(pos.mint)
             self.active_positions[pos.mint] = pos
             restored += 1
+        if restored > 0 and hasattr(self.executor, 'last_order_mono'):
+            self.executor.last_order_mono = time.monotonic()
         return restored
     async def close_position(self, mint: str, reason: str = "MANUAL_CLOSE") -> bool:
         if (pos := self.active_positions.get(mint)) is None:
@@ -513,4 +534,4 @@ class LiveTrader(TraderMixin):
         return n
     def stop(self) -> None: self._stop = True
     def summary(self) -> Dict[str, Any]:
-        return {"mode": self.mode, "wallet": self.executor.wallet_str, "wallet_balance_sol": self.executor.balance_sol, "closed_trades": len(self.closed_positions), "active_positions": len(self.active_positions), "pending_buys": len(self._pending_buys), "sells_in_flight": len(self._sell_inflight), "cancelled_buys": len(self.cancelled_buys), "rejected_signals": self.rejected_signals, "l2_rpc_bypasses": self.l2_rpc_bypasses, "open_exposure_sol": round(self.open_exposure_sol(), 6), "ghost_reconciler": dict(self.ghost_stats), "adverse_selection": self.adverse_selection_summary(), "risk": self.risk.snapshot(), **self._compute_pnl_metrics(None, 6)}
+        return {"mode": self.mode, "wallet": self.executor.wallet_str, "wallet_balance_sol": self.executor.balance_sol, "closed_trades": len(self.closed_positions), "active_positions": len(self.active_positions), "pending_buys": len(self._pending_buys), "sells_in_flight": len(self._sell_inflight), "cancelled_buys": len(self.cancelled_buys), "rejected_signals": self.rejected_signals, "l2_rpc_bypasses": self.l2_rpc_bypasses, "open_exposure_sol": round(self.open_exposure_sol(), 6), "ghost_reconciler": dict(self.ghost_stats), "adverse_selection": self.adverse_selection_summary(), "post_exit_60s": self.post_exit_summary(), "risk": self.risk.snapshot(), **self._compute_pnl_metrics(None, 6)}

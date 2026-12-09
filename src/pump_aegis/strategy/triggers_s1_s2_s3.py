@@ -113,7 +113,7 @@ class SpecialStructureEvaluator:
         cd = self.cfg.runtime.copycat_cooldown_sec
         if cd <= 0 or not state.token_symbol or len(norm := _NORM_SYM_RE.sub("", state.token_symbol.upper())) < 2:
             return False
-        if (prev := self._recent_bot_symbols.get(norm)) is not None and prev[0] != state.mint and 0 <= (block_time - prev[1]) <= cd and not (state.u10s_buyers >= 35 and state.s01_unexited_pct <= 5.0):
+        if (prev := self._recent_bot_symbols.get(norm)) is not None and prev[0] != state.mint and 0 <= (block_time - prev[1]) <= cd:
             return True
         self._recent_bot_symbols[norm] = (state.mint, block_time)
         self._recent_bot_symbols.move_to_end(norm)

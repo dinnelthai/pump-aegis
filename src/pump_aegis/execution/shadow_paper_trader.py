@@ -74,6 +74,7 @@ class ShadowPaperTrader(TraderMixin):
             cap = max(1_000, notional * max_bps // 10_000)
             buy_tip, sell_tip = min(buy_tip, cap), (sell_tip if urgent else min(sell_tip, cap))
         gas_tip = (buy_prio + sell_prio + buy_tip + int(sell_tip * (urg_mult if urgent else 1.0))) / 1e9
+        pos.fee_tip_sol = round(gas_tip, 6)
         impact = (pos.order_sol * (pos.order_sol / max(30.0, self._last_v_sol_ui.get(pos.mint, 38.0)))) if pos.outer_open_price <= 0 else 0.0
         pos.realized_net_sol = round(float(pos.realized_net_sol) - (extra_fee + gas_tip + impact), 6)
         pos.realized_pnl_pct = round((pos.realized_net_sol / pos.order_sol) * 100.0, 3)
@@ -92,10 +93,11 @@ class ShadowPaperTrader(TraderMixin):
                 fh.write(orjson.dumps({**pos.to_dict(), "is_graduated": is_graduated}) + b"\n")
         if self.risk is not None:
             self.risk.record_trade_result(pos.realized_net_sol)
+        self._track_post_exit(pos, exit_ts=pos.exit_ts)
         if self.audit is not None:
             fp = pos.fill_price_sol_per_m
             slot_lag = max(0, int(pos.fill_slot - pos.signal_slot)) if (pos.fill_slot > 0 and pos.signal_slot > 0) else 0
-            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=pos.order_sol, fill_price=fp, peak_price=pos.peak_price_sol_per_m, peak_gain_pct=round(((pos.peak_price_sol_per_m / fp) - 1.0) * 100.0, 2) if (fp > 0 and pos.peak_price_sol_per_m > 0) else 0.0, outer_peak_mult=round(pos.outer_peak_price / pos.outer_open_price, 3) if (pos.outer_open_price > 0 and pos.outer_peak_price > 0) else 0.0, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason or pos.state.value, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(pos.exit_ts - pos.fill_ts)) if (pos.exit_ts and pos.fill_ts) else 0, realized_pnl_pct=round(pos.realized_pnl_pct, 3), realized_net_sol=round(pos.realized_net_sol, 6), is_graduated=is_graduated, wallet_balance_sol=self.wallet_balance_sol)
+            self.audit.record_decision("POSITION_CLOSED", mint=pos.mint, symbol=pos.token_symbol, structure=pos.structure, branch=pos.branch, order_sol=pos.order_sol, fill_price=fp, peak_price=pos.peak_price_sol_per_m, outer_peak_mult=round(pos.outer_peak_price / pos.outer_open_price, 3) if (pos.outer_open_price > 0 and pos.outer_peak_price > 0) else 0.0, exit_price=pos.exit_price_sol_per_m, exit_reason=pos.exit_reason or pos.state.value, exit_note=pos.exit_note, entry_curve_pct=round(pos.entry_curve_pct, 2), exit_curve_pct=(round(pos.exit_curve_pct, 2) if pos.exit_curve_pct > 0 else None), entry_purity=round(pos.entry_purity, 2), slot_lag=slot_lag, hold_sec=max(0, int(pos.exit_ts - pos.fill_ts)) if (pos.exit_ts and pos.fill_ts) else 0, realized_pnl_pct=round(pos.realized_pnl_pct, 3), realized_net_sol=round(pos.realized_net_sol, 6), is_graduated=is_graduated, wallet_balance_sol=self.wallet_balance_sol, **self._position_excursion_fields(pos))
 
     def _abort_pending(self, mint: str, pos: PositionRecord, reason: str, slot_lag: int = 0, cand_p: float = 0.0, slip_pct: float = 0.0, track_missed: bool = True) -> PositionRecord:
         pos.state, pos.exit_reason = PositionLifecycleState.IDLE, reason
@@ -183,6 +185,8 @@ class ShadowPaperTrader(TraderMixin):
         mint = state.mint
         if mint in self._missed_signals:
             self._update_missed_signal_tick(state, block_time or int(time.time()))
+        if mint in self._post_exit_signals:
+            self._update_post_exit_tick(state, block_time or int(time.time()))
         tracker, pos_active = self._pending_buys.get(mint), self.active_positions.get(mint)
         if tracker is None and pos_active is None:
             return None
@@ -325,7 +329,7 @@ class ShadowPaperTrader(TraderMixin):
         return sum([await self.close_position(m, reason) for m in list(self.active_positions.keys())])
 
     def summary(self) -> Dict[str, Any]:
-        extra: Dict[str, Any] = {"pending_buys": len(self._pending_buys), "open_exposure_sol": self.open_exposure_sol(), "pre_buy_holder_blocks": self.pre_buy_holder_blocks, "adverse_selection": self.adverse_selection_summary()}
+        extra: Dict[str, Any] = {"pending_buys": len(self._pending_buys), "open_exposure_sol": self.open_exposure_sol(), "pre_buy_holder_blocks": self.pre_buy_holder_blocks, "adverse_selection": self.adverse_selection_summary(), "post_exit_60s": self.post_exit_summary()}
         if self.initial_balance_sol is not None:
             extra["initial_balance_sol"], extra["wallet_balance_sol"] = self.initial_balance_sol, self.wallet_balance_sol
         if self.risk is not None:

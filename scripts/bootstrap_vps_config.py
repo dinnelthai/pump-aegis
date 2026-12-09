@@ -6,10 +6,21 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+from typing import Awaitable, Callable, Dict
 
 from solders.keypair import Keypair
 import websockets
+
+_CANARY_BOOTSTRAPPED_MARKER = "# [bootstrapped-canary-limits]"
+
+
+def normalize_zan_key(raw: str) -> str:
+    s = raw.strip().rstrip("/")
+    if "/solana/mainnet/" in s:
+        s = s.split("/solana/mainnet/", 1)[1].strip("/")
+    return s
 
 
 async def probe_zan_ws(key: str) -> str:
@@ -34,8 +45,10 @@ async def probe_zan_ws(key: str) -> str:
         return f"FAIL:{type(exc).__name__}"
 
 
-def main() -> None:
-    root = Path("/opt/pump-aegis")
+def bootstrap_vps(
+    root: Path = Path("/opt/pump-aegis"),
+    probe_fn: Callable[[str], Awaitable[str]] = probe_zan_ws,
+) -> Dict[str, str]:
     kp_path = root / "secrets" / "bot-keypair.json"
     kp_path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(kp_path.parent, 0o700)
@@ -46,7 +59,8 @@ def main() -> None:
         os.chmod(kp_path, 0o600)
     else:
         kp = Keypair.from_bytes(bytes(json.loads(kp_path.read_text(encoding="utf-8"))))
-    print("BOT_PUBKEY:", str(kp.pubkey()))
+    pubkey_str = str(kp.pubkey())
+    print("BOT_PUBKEY:", pubkey_str)
 
     env_p = root / ".env"
     env_txt = env_p.read_text(encoding="utf-8")
@@ -57,11 +71,23 @@ def main() -> None:
             k, v = s.split("=", 1)
             env_map[k.strip()] = v.strip()
 
-    raw_zan = env_map.get("ZAN_API_KEY", "").strip().rstrip("/")
-    if "/solana/mainnet/" in raw_zan:
-        clean_zan = raw_zan.split("/solana/mainnet/", 1)[1].strip("/")
-        env_txt = env_txt.replace(env_map["ZAN_API_KEY"], clean_zan)
-        env_map["ZAN_API_KEY"] = clean_zan
+    env_dirty = False
+    if "ZAN_API_KEY" in env_map:
+        clean_single = normalize_zan_key(env_map["ZAN_API_KEY"])
+        if clean_single != env_map["ZAN_API_KEY"]:
+            env_txt = env_txt.replace(env_map["ZAN_API_KEY"], clean_single)
+            env_map["ZAN_API_KEY"] = clean_single
+            env_dirty = True
+
+    if "ZAN_API_KEYS" in env_map:
+        parts = [normalize_zan_key(x) for x in env_map["ZAN_API_KEYS"].split(",") if normalize_zan_key(x)]
+        clean_multi = ",".join(parts)
+        if clean_multi != env_map["ZAN_API_KEYS"]:
+            env_txt = env_txt.replace(env_map["ZAN_API_KEYS"], clean_multi)
+            env_map["ZAN_API_KEYS"] = clean_multi
+            env_dirty = True
+
+    if env_dirty:
         env_p.write_text(env_txt, encoding="utf-8")
         print("ZAN_KEY_NORMALIZED: STRIPPED_URL_PREFIX")
 
@@ -75,29 +101,32 @@ def main() -> None:
 
     toml_p = root / "config" / "live.toml"
     toml_txt = toml_p.read_text(encoding="utf-8")
-    toml_txt = toml_txt.replace("max_total_exposure_sol = 1.0", "max_total_exposure_sol = 0.35")
-    toml_txt = toml_txt.replace("daily_loss_limit_sol = 1.0", "daily_loss_limit_sol = 0.3")
+    if _CANARY_BOOTSTRAPPED_MARKER not in toml_txt:
+        toml_txt = toml_txt.replace("max_total_exposure_sol = 1.0", "max_total_exposure_sol = 0.35", 1)
+        toml_txt = toml_txt.replace("daily_loss_limit_sol = 1.0", "daily_loss_limit_sol = 0.3", 1)
+        toml_txt = toml_txt.replace("[risk]", f"{_CANARY_BOOTSTRAPPED_MARKER}\n[risk]", 1)
 
-    zan_ws = asyncio.run(probe_zan_ws(env_map.get("ZAN_API_KEY", "")))
+    probe_key = env_map.get("ZAN_API_KEY", "").strip()
+    if not probe_key and env_map.get("ZAN_API_KEYS", "").strip():
+        probe_key = next((k.strip() for k in env_map["ZAN_API_KEYS"].split(",") if k.strip()), "")
+
+    zan_ws = asyncio.run(probe_fn(probe_key))
     print("ZAN_WS_PROBE:", zan_ws)
     if zan_ws == "OK":
-        old_block = (
-            'name = "zan-ws"\n'
-            'kind = "ws_logs"\n'
-            'url = "wss://api.zan.top/node/ws/v1/solana/mainnet/${ZAN_API_KEY}"\n'
-            "# Enable only if your ZAN plan includes Solana WebSocket access (otherwise returns HTTP 401)\n"
-            "enabled = false"
+        toml_txt = re.sub(
+            r'(name\s*=\s*"zan-ws"[\s\S]*?)enabled\s*=\s*false',
+            r"\1enabled = true",
+            toml_txt,
+            count=1,
         )
-        new_block = (
-            'name = "zan-ws"\n'
-            'kind = "ws_logs"\n'
-            'url = "wss://api.zan.top/node/ws/v1/solana/mainnet/${ZAN_API_KEY}"\n'
-            "enabled = true"
-        )
-        toml_txt = toml_txt.replace(old_block, new_block)
 
     toml_p.write_text(toml_txt, encoding="utf-8")
     os.chmod(toml_p, 0o600)
+    return {"pubkey": pubkey_str, "zan_ws": zan_ws, "probe_key_present": str(bool(probe_key))}
+
+
+def main() -> None:
+    bootstrap_vps()
 
 
 if __name__ == "__main__":

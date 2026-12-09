@@ -140,7 +140,7 @@ def test_bug2_post_confirm_cohort_catchup_and_bug14_quota_rollback(tmp_path: Pat
 def test_bug3_bug6_bug7_state_mev_symmetry_ooo_slots_and_spl_smurfing() -> None:
     """Bugs #3, #6 & #7: Symmetric MEV sell exclusion in 10s window; backward slot immunity; <1M SPL smurfing & cohort debit."""
     cfg = StrategyConfig.load()
-    mev_pfx = cfg.denylist.vanity_mev_prefixes[0]
+    mev_pfx = cfg.denylist.vanity_mev_prefixes[0] if cfg.denylist.vanity_mev_prefixes else "RandomSandwich"
     mev_wallet = f"{mev_pfx}{'1' * (44 - len(mev_pfx))}"
     st = TokenLiveState(MINT_A, cfg, ReputationStore(cfg))
 

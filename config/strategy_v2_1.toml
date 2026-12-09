@@ -1,6 +1,6 @@
 # ==============================================================================
 # Pump-Aegis v2.2 Locked Strategy Specification (Hot-Reload Supported)
-# Calibrated Across 47,107 Pure Pump.fun Tokens (17,068 Modeling + 3,992 OOS + 26,047 60-Day)
+# Single Source of Truth for Curve Regimes, Behavioral Anti-MEV & Graph Parameters
 # ==============================================================================
 
 schema_version = "2.2.0"
@@ -27,6 +27,9 @@ max_inner_single_tick_jump_ratio = 20.0
 migration_min_tokens_ui = 50_000_000.0
 spl_stealth_transfer_min_tokens_ui = 1_000_000.0
 reject_mayhem_coins = true
+# Behavioral MEV sandwich / flipper detection (buy -> >=50% sell within <=2 slots):
+mev_roundtrip_max_slots = 2
+mev_roundtrip_min_sell_ratio = 0.50
 
 [runtime]
 heartbeat_circuit_breaker_ms = 1500
@@ -56,7 +59,7 @@ l2_zero_buy_overage_mult = 1.10
 l2_zero_buy_overage_tokens_ui = 1_500_000.0
 l2_zero_buy_min_sell_sol = 0.15
 
-# Gate L3: Master 1 Synchronous Non-Default Gas SERIAL_RUGGER Cabal
+# Gate L3: Master 1 Synchronous / Genesis Co-Buy SERIAL_RUGGER Cabal
 l3_max_slot_offset = 5
 l3_max_early_curve_pct = 30.0
 l3_min_buy_sol = 0.20
@@ -98,8 +101,9 @@ min_buy_sell_ratio_10s = 1.40
 [structures.S2]
 enabled = true
 min_valid_swaps = 5
+# Single source of truth: [20.0, 78.0] preserves early washout surges while excluding >=80% pre-graduation dump zone
 curve_pct_min = 20.0
-curve_pct_max = 88.0
+curve_pct_max = 78.0
 zombie_max_elapsed_sec = 240
 zombie_min_curve_pct = 55.0
 min_buyer_dispersion = 0.54
@@ -114,7 +118,7 @@ min_net10s_sol = 3.0
 min_buy_sell_ratio_10s = 1.60
 require_above_vwap = true
 near_peak_curve_ratio = 0.98
-# Branch B (v2.2 OOS #1 Alpha): Above-VWAP Consolidation Re-Ignition (15-60s post-peak, zero insider sell)
+# Branch B: Above-VWAP Consolidation Re-Ignition (15-60s post-peak, zero insider sell)
 branch_b_enabled = true
 branch_b_min_vwap_ratio = 1.02
 branch_b_min_sec_since_peak = 15
@@ -143,13 +147,14 @@ insider_emergency_exit_on_first_sell = true
 bifurcation_curve_pct = 94.0
 danger_max_cabal_hold_pct = 15.0
 danger_min_purity_score = 50.0
-healthy_RuleA_min_turnover = 0.80
+# Unified single healthy carry bar (eliminates two-box RuleB artifact):
+healthy_RuleA_min_turnover = 0.65
 healthy_RuleA_min_purity = 65.0
-healthy_RuleB_min_turnover = 0.60
-healthy_RuleB_min_purity = 75.0
+healthy_RuleB_min_turnover = 0.65
+healthy_RuleB_min_purity = 65.0
 healthy_inner_sell_fraction = 0.60
 healthy_outer_keep_fraction = 0.40
-# v2.2 Uncapped Outer Moonbag: >=1.50x activates uncapped trailing stop (22% peak pullback), never hard-caps 20x runners
+# Uncapped Outer Moonbag: >=1.50x activates uncapped trailing stop (22% peak pullback), never hard-caps 20x runners
 outer_tp_multiple = 1.50
 outer_peak_drawdown_pct = 0.22
 outer_open_stop_drawdown_pct = 0.25
@@ -159,6 +164,7 @@ inner_tp1_sell_fraction = 0.70
 inner_runner_drawdown_pct = 0.22
 inner_runner_min_curve_pct = 28.0
 inner_runner_min_u10s_buyers = 8
+inner_runner_min_purity = 65.0
 timestop_min_gain_pct = 0.10
 emergency_retry_slot_timeout = 2
 priority_fee_escalation_lamports = [50_000, 150_000, 500_000, 1_500_000]
@@ -209,3 +215,8 @@ min_cluster_tokens = 3
 max_rugger_grad_rate = 0.0
 min_rugger_offload_ratio = 0.65
 louvain_resolution = 1.0
+# Fee-less Genesis Co-Buy Behavioral Clustering (unmasks cabals in ws_logs & Jito 5000-fee bundles):
+cobuy_enabled = true
+max_cobuy_slot_offset = 3
+max_cobuy_curve_pct = 25.0
+min_cobuy_sol = 0.15

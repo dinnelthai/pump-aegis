@@ -42,6 +42,11 @@ class LiveBotRunner:
             raise SystemExit("live config invalid:\n  - " + "\n  - ".join(problems))
         scfg, cfg, data_root = self.live_cfg.stream, self.config_manager.current, Path(self.live_cfg.sqlite_path).resolve().parent
         shadow_ledger = data_root / "shadow_live_trades.jsonl"
+        active_streams = self.live_cfg.active_stream_sources
+        has_balance_stream = any(getattr(s, "kind", "") in ("helius_tx", "yellowstone") for s in active_streams)
+        if with_stream and active_streams and not has_balance_stream and getattr(self.live_cfg.execution, "pre_buy_closed_ledger_bypass", False):
+            self.live_cfg.execution.pre_buy_closed_ledger_bypass = False
+            log.info("pure ws_logs stream detected (no helius_tx/yellowstone): auto-disabled pre_buy_closed_ledger_bypass for stealth-SPL safety")
         if self.mode != "shadow":
             kp = load_keypair(self.live_cfg.keypair_path or None, self.live_cfg.private_key_env)
             self.rpc = build_rpc(self.live_cfg)

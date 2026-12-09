@@ -29,7 +29,7 @@ from pump_aegis.ingest.pumpfun_decoder import decode_program_logs
 from pump_aegis.live_config import DEFAULT_JITO_TIP_FLOOR_URL, ExecutionCfg, SenderCfg, SenderSettings
 from pump_aegis.models import EventKind
 log = logging.getLogger("pump_aegis.exec")
-OrderResult = make_dataclass("OrderResult", (("ok", bool), ("status", str), ("side", str), ("venue", str), ("sig", str, ""), ("slot", int, 0), ("block_time", int, 0), ("lamports_delta", int, 0), ("token_delta_raw", int, 0), ("price_sol_per_m", float, 0.0), ("error", str, ""), ("senders_accepted", List[str], field(default_factory=list)), ("latency_ms", float, 0.0)), slots=True)
+OrderResult = make_dataclass("OrderResult", (("ok", bool), ("status", str), ("side", str), ("venue", str), ("sig", str, ""), ("slot", int, 0), ("block_time", int, 0), ("lamports_delta", int, 0), ("token_delta_raw", int, 0), ("price_sol_per_m", float, 0.0), ("error", str, ""), ("senders_accepted", List[str], field(default_factory=list)), ("latency_ms", float, 0.0), ("priority_fee_lamports", int, 0), ("tip_lamports", int, 0)), slots=True)
 MintMeta = make_dataclass("MintMeta", (("mint", str), ("token_program", str), ("complete", bool, False), ("is_cashback", bool, False), ("is_mayhem", bool, False), ("quote_mint", str, ""), ("creator", str, ""), ("v_sol", int, 0), ("v_tok", int, 0)), slots=True)
 
 def analyze_top_holders(mint: str, token_program: str, largest: Sequence[Tuple[str, int]], observed_buyer_ui: Optional[Dict[str, float]] = None, *, extra_excluded: Iterable[str] = (), check_stealth: bool = False, stealth_min_pct: float = 1.5, curve_share_floor: float = 0.20) -> Tuple[float, List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -171,7 +171,7 @@ class PumpOrderExecutor:
         self._meta_cache, self._pool_cache, self._prederived_pools = OrderedDict(), OrderedDict(), OrderedDict()
         self._prewarming: Set[str] = set()
         self._inflight_events, self._stream_fills = {}, {}
-        self._amm_wsol_inflight, self._seed_seq, self.orders_sent = 0, 0, 0
+        self._amm_wsol_inflight, self._seed_seq, self.orders_sent, self.last_order_mono = 0, 0, 0, 0.0
         self._tip_floor: Optional[Dict[str, float]] = None
         self._tip_floor_fetcher, self._tip_http, self._stop_aux = tip_floor_fetcher, None, False
     async def close_aux(self) -> None:
@@ -366,14 +366,14 @@ class PumpOrderExecutor:
             prio = self.ecfg.buy_priority_fee_lamports if priority_fee_lamports is None else priority_fee_lamports
             ixs = compute_budget_ixs(self.ecfg.buy_compute_unit_limit, prio) + [build_create_ata_idempotent_ix(self.wallet, self.wallet, mint_pk, tp), build_buy_exact_quote_in_v3_ix(self.wallet, mint_pk, tp, spend_lamports, min_tokens_out_raw)]
         except Exception as exc: return OrderResult(False, "BUILD_FAILED", "BUY", "CURVE", error=str(exc))
-        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False, spend_lamports, signal_ev_bps=signal_ev_bps), urgent=False)
+        return await self._execute(ixs, "BUY", "CURVE", mint, self._tip_lamports("BUY", False, spend_lamports, signal_ev_bps=signal_ev_bps), urgent=False, prio_lamports=int(prio))
     async def sell_curve(self, mint: str, token_amount_raw: int, min_sol_out_lamports: int, token_program: str, priority_fee_lamports: int, urgent: bool = False, close_ata: bool = False) -> OrderResult:
         try:
             mint_pk, tp = pk(mint), pk(token_program or TOKEN_PROGRAM)
             ixs = compute_budget_ixs(self.ecfg.sell_compute_unit_limit, priority_fee_lamports) + [build_sell_v3_ix(self.wallet, mint_pk, tp, token_amount_raw, min_sol_out_lamports)]
             if close_ata: ixs.append(build_close_token_account_ix(associated_token_address(self.wallet, mint_pk, tp), self.wallet, self.wallet, tp))
         except Exception as exc: return OrderResult(False, "BUILD_FAILED", "SELL", "CURVE", error=str(exc))
-        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports), urgent=urgent)
+        return await self._execute(ixs, "SELL", "CURVE", mint, self._tip_lamports("SELL", urgent, min_sol_out_lamports), urgent=urgent, prio_lamports=int(priority_fee_lamports))
     async def sell_amm(self, mint: str, token_amount_raw: int, min_sol_out_lamports: int, token_program: str, priority_fee_lamports: int, urgent: bool = False, close_base_ata: bool = False, *, ephemeral_wsol: bool = False) -> OrderResult:
         tp_str = self._resolve_tp_str(mint, token_program)
         pool = self._pool_cache.get(mint)
@@ -399,10 +399,10 @@ class PumpOrderExecutor:
         tip = self._tip_lamports("SELL", urgent, min_sol_out_lamports)
         if not use_ephem and self.ecfg.unwrap_wsol_after_amm_sell:
             self._amm_wsol_inflight += 1
-            try: return await self._execute(ixs, "SELL", "AMM", mint, tip, urgent=urgent)
+            try: return await self._execute(ixs, "SELL", "AMM", mint, tip, urgent=urgent, prio_lamports=int(priority_fee_lamports))
             finally: self._amm_wsol_inflight = max(0, self._amm_wsol_inflight - 1)
-        return await self._execute(ixs, "SELL", "AMM", mint, tip, urgent=urgent)
-    async def _execute(self, ixs: List[Instruction], side: str, venue: str, mint: str, tip_lamports: int, *, urgent: bool = False) -> OrderResult:
+        return await self._execute(ixs, "SELL", "AMM", mint, tip, urgent=urgent, prio_lamports=int(priority_fee_lamports))
+    async def _execute(self, ixs: List[Instruction], side: str, venue: str, mint: str, tip_lamports: int, *, urgent: bool = False, prio_lamports: int = 0) -> OrderResult:
         t0, solo_pre_bal = time.monotonic(), (self.balance_lamports if not self._inflight_events else None)
         try:
             bh, last_valid_height = await self.blockhash.get()
@@ -410,8 +410,9 @@ class PumpOrderExecutor:
         except Exception as exc: return OrderResult(False, "BUILD_FAILED", side, venue, error=f"{type(exc).__name__}: {exc}")
         tx_b64 = base64.b64encode(raw).decode("ascii")
         if self.simulate_only:
-            return await self._simulate(tx_b64, sig, side, venue, mint, t0)
+            return await self._simulate(tx_b64, sig, side, venue, mint, t0, prio_lamports=prio_lamports, tip_lamports=tip_lamports)
         self.orders_sent += 1
+        self.last_order_mono = time.monotonic()
         priv_only = bool(getattr(self.scfg, "private_sender_only", False))
         self._inflight_events[sig] = fill_ev = asyncio.Event()
         bcast = lambda: self.broadcaster.broadcast(tx_b64, urgent=urgent, private_only=priv_only) if (priv_only or urgent) else self.broadcaster.broadcast(tx_b64)
@@ -450,7 +451,7 @@ class PumpOrderExecutor:
             if stream_fill is not None:
                 lam, tok, pr = int(stream_fill["lamports_delta"]), int(stream_fill["token_delta_raw"]), float(stream_fill["price_sol_per_m"])
                 if self.balance_lamports is not None and lam != 0: self.balance_lamports += lam
-                return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(stream_fill["slot"]), block_time=int(stream_fill["block_time"]), lamports_delta=lam, token_delta_raw=tok, price_sol_per_m=pr, senders_accepted=accepted, latency_ms=latency)
+                return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(stream_fill["slot"]), block_time=int(stream_fill["block_time"]), lamports_delta=lam, token_delta_raw=tok, price_sol_per_m=pr, senders_accepted=accepted, latency_ms=latency, priority_fee_lamports=prio_lamports, tip_lamports=tip_lamports)
             if status is None:
                 return OrderResult(False, "EXPIRED", side, venue, sig=sig, error="not confirmed before blockhash expiry/timeout", senders_accepted=accepted, latency_ms=latency)
             if status.get("err") is not None:
@@ -464,23 +465,23 @@ class PumpOrderExecutor:
             if not tx_json:
                 post_bal = await self.refresh_balance()
                 fb_lam = int(post_bal - solo_pre_bal) if (solo_pre_bal is not None and post_bal is not None and len(self._inflight_events) <= 1) else 0
-                return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(status.get("slot") or 0), lamports_delta=fb_lam, error="tx_body_unavailable", senders_accepted=accepted, latency_ms=latency)
+                return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(status.get("slot") or 0), lamports_delta=fb_lam, error="tx_body_unavailable", senders_accepted=accepted, latency_ms=latency, priority_fee_lamports=prio_lamports, tip_lamports=tip_lamports)
             lam, tok, price, err = parse_fill_from_transaction(tx_json, self.wallet_str, mint)
             if err is not None:
                 return OrderResult(False, "FAILED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), error=err, senders_accepted=accepted, latency_ms=latency)
             if price <= 0 and tok != 0: price = abs(lam) / 1e9 / (abs(tok) / 1e6) * 1e6
             if self.balance_lamports is not None: self.balance_lamports += lam
-            return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), block_time=int(tx_json.get("blockTime") or 0), lamports_delta=lam, token_delta_raw=tok, price_sol_per_m=price, senders_accepted=accepted, latency_ms=latency)
+            return OrderResult(True, "CONFIRMED", side, venue, sig=sig, slot=int(tx_json.get("slot", 0)), block_time=int(tx_json.get("blockTime") or 0), lamports_delta=lam, token_delta_raw=tok, price_sol_per_m=price, senders_accepted=accepted, latency_ms=latency, priority_fee_lamports=prio_lamports, tip_lamports=tip_lamports)
         finally:
             self._inflight_events.pop(sig, None)
             self._stream_fills.pop(sig, None)
-    async def _simulate(self, tx_b64: str, sig: str, side: str, venue: str, mint: str, t0: float) -> OrderResult:
+    async def _simulate(self, tx_b64: str, sig: str, side: str, venue: str, mint: str, t0: float, *, prio_lamports: int = 0, tip_lamports: int = 0) -> OrderResult:
         try: val = await self.rpc.simulate_transaction(tx_b64)
         except RpcError as exc: return OrderResult(False, "SIM_FAILED", side, venue, sig=sig, error=str(exc))
         latency = (time.monotonic() - t0) * 1000
         if val.get("err") is not None:
             return OrderResult(False, "SIM_FAILED", side, venue, sig=sig, error=f"{val['err']} :: {' | '.join((val.get('logs') or [])[-4:])}"[:600], latency_ms=latency)
-        res = OrderResult(True, "SIMULATED", side, venue, sig=sig, latency_ms=latency)
+        res = OrderResult(True, "SIMULATED", side, venue, sig=sig, latency_ms=latency, priority_fee_lamports=prio_lamports, tip_lamports=tip_lamports)
         for ev in decode_program_logs(val.get("logs") or [], slot=0):
             if ev.mint == mint and ev.trader_wallet == self.wallet_str and ev.token_amount_ui > 0:
                 res.price_sol_per_m = ev.sol_amount / (ev.token_amount_ui * 1e-6)
